@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { ImageResponse } from "next/og";
 
 import { partyById, partyLogo } from "./party-register.js";
@@ -98,11 +98,18 @@ function onColour(hex) {
 
 /* ─────────────────────────────────────────────────────────────── assets ── */
 
-const disk = (...parts) => join(process.cwd(), ...parts);
+/* ── EVERY PATH NAMES ITS FOLDER IN FULL ─────────────────────────────────────
+   These were one helper, `join(process.cwd(), ...parts)`. The build cannot
+   see through a spread, so it assumed any file might be read and packed the
+   whole project — sources, scripts, every public file — into every server
+   function that draws a card. Bigger deploys, slower cold starts, on exactly
+   the routes a shared post sends a crowd to. Spelled out, the build packs the
+   three folders that are actually read (lib/fonts, public/parties and
+   public/geo, which the maps need) and nothing else. */
 let fontCache = null;
 function fonts() {
   if (fontCache) return fontCache;
-  const read = (file) => readFileSync(disk("lib", "fonts", file));
+  const read = (file) => readFileSync(join(process.cwd(), "lib", "fonts", file));
   fontCache = [
     { name: "Anton", data: read("anton-400.ttf"), weight: 400, style: "normal" },
     { name: "Inter Tight", data: read("intertight-600.ttf"), weight: 600, style: "normal" },
@@ -120,7 +127,7 @@ export function logoData(id) {
   const path = partyLogo(id);
   if (path) {
     try {
-      data = `data:image/png;base64,${readFileSync(disk("public", path)).toString("base64")}`;
+      data = `data:image/png;base64,${readFileSync(join(process.cwd(), "public", "parties", basename(path))).toString("base64")}`;
     } catch {
       data = null;
     }
@@ -134,7 +141,7 @@ function geo(file) {
   if (geoCache.has(file)) return geoCache.get(file);
   let data = null;
   try {
-    data = JSON.parse(readFileSync(disk("public", "geo", ...file.split("/")), "utf8"));
+    data = JSON.parse(readFileSync(join(process.cwd(), "public", "geo", ...file.split("/")), "utf8"));
   } catch {
     data = null;
   }

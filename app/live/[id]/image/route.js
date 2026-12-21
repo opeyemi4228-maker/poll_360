@@ -1,5 +1,5 @@
 import { hasCard, isPublic } from "@/lib/broadcast";
-import { broadcastItems } from "@/lib/db";
+import { publicWire } from "@/lib/db";
 import { postImageBytes } from "@/lib/graphic";
 
 /**
@@ -27,7 +27,7 @@ const SHAPES = new Set(["wide", "square", "story"]);
 
 export async function GET(request, { params }) {
   const { id } = await params;
-  const item = await broadcastItems.get(String(id ?? "")).catch(() => null);
+  const item = await publicWire.item(String(id ?? "")).catch(() => null);
   /* Public, and on air, and something that actually has a card: a strap or a
      programme carries no figures, and drawing one produces a blank sheet with
      a masthead on it, which is a worse answer than no answer. */
@@ -59,8 +59,26 @@ export async function GET(request, { params }) {
 
 /* The post is frozen — its figures and stamp never change once it is on
    air — so a platform or a browser may keep it for a while. Not for ever:
-   taking a post off air should stop it being served within minutes. */
+   taking a post off air should stop it being served within minutes.
+
+   ── AND THE LINE BELOW THIS ONE NEVER ARRIVED ─────────────────────────────
+   next.config.mjs marks everything under /live `private, no-store`, and a
+   header set there wins over the same header set here — measured: a route
+   that says `no-store, max-age=0` goes out with the config's value. So this
+   picture, the most fetched thing on a busy night (every share preview,
+   every platform that pulls it), was drawn from scratch on every request.
+
+   The CDN headers are a different key, so the config leaves them alone, and
+   Vercel's edge reads `Vercel-CDN-Cache-Control` ahead of `Cache-Control`
+   (other CDNs read `CDN-Cache-Control`). Two minutes at the edge, plus one
+   more served stale while it is redrawn: one drawing per edge region every
+   couple of minutes however many people share the post, and a post taken off
+   air gone from the edge within three. Only a picture carries them — a 404
+   is never kept, or a post going on air would stay "not found" at the edge. */
+const EDGE = "max-age=120, stale-while-revalidate=60";
 const headers = (type) => ({
   "content-type": type,
   "cache-control": "public, max-age=300",
+  "cdn-cache-control": EDGE,
+  "vercel-cdn-cache-control": EDGE,
 });

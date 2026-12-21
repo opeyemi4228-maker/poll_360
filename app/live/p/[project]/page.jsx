@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { Radio } from "lucide-react";
 
 import LiveUpdate from "@/components/live/LiveUpdate";
-import { broadcastDispatches, broadcastItems } from "@/lib/db";
+import { cached, forget } from "@/lib/cache";
+import { publicWire } from "@/lib/db";
 import { elections } from "@/lib/elections";
 import { latestDeliveries, programmeOnAir } from "@/lib/broadcast";
 import { site } from "@/lib/site";
@@ -23,9 +24,19 @@ export const dynamic = "force-dynamic";
  * same class the desk itself carries (`.air-desk` in app/globals.css), so the
  * page a card is published to and the screen it was made on are one palette.
  */
+/* The project, shared like the rest of the wire (see `publicWire` in
+   lib/db.js): the metadata and the page both ask, and so does every visitor.
+   A project that does not exist is not remembered, for the reason given there. */
+async function project(id) {
+  const key = `wire|election|${id}|`;
+  const election = await cached(key, () => elections.get(id), { ttlMs: 10000, staleMs: 20000 }).catch(() => null);
+  if (!election) forget(key);
+  return election;
+}
+
 export async function generateMetadata({ params }) {
-  const { project } = await params;
-  const election = await elections.get(String(project ?? "")).catch(() => null);
+  const { project: id } = await params;
+  const election = await project(String(id ?? ""));
   if (!election) return { title: "Not found", robots: { index: false } };
   const description = `Every update on ${election.title}, stamped with where and when. A parallel count from our own agents, not an official declaration.`;
   return {
@@ -38,16 +49,16 @@ export async function generateMetadata({ params }) {
 }
 
 export default async function LiveWirePage({ params }) {
-  const { project } = await params;
-  const election = await elections.get(String(project ?? "")).catch(() => null);
+  const { project: id } = await params;
+  const election = await project(String(id ?? ""));
   if (!election) notFound();
 
-  const items = await broadcastItems.live(election.id);
+  const items = await publicWire.live(election.id);
   /* Where each post went is a footnote to the post, not the post. A database
      that has not been given the table that records it yet (see DEPLOY.md,
      "Publishing to social media") would otherwise take the whole wire down
      over a line of small print, so the wire goes out without it. */
-  const deliveries = latestDeliveries(await broadcastDispatches.all(election.id).catch(() => []));
+  const deliveries = latestDeliveries(await publicWire.dispatches(election.id).catch(() => []));
   /* A programme is not an entry in a feed — it is a thing happening now — so
      it is lifted out of the list and given the top of the page. */
   const programme = programmeOnAir(items);

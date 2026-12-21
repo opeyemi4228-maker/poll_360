@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 
 import LiveUpdate from "@/components/live/LiveUpdate";
-import { broadcastDispatches, broadcastItems } from "@/lib/db";
+import { publicWire } from "@/lib/db";
 import { hasCard, isPublicPage, latestDeliveries } from "@/lib/broadcast";
 import { basisLine, stampFor } from "@/lib/stamp";
 
@@ -26,7 +26,7 @@ export const dynamic = "force-dynamic";
  * lib/broadcast.js, and all three public routes read them from there.
  */
 async function load(id) {
-  const item = await broadcastItems.get(String(id ?? "")).catch(() => null);
+  const item = await publicWire.item(String(id ?? "")).catch(() => null);
   return isPublicPage(item) ? item : null;
 }
 
@@ -70,7 +70,7 @@ export default async function LivePostPage({ params }) {
   if (!item) notFound();
 
   /* A footnote, not the post: see the same line in app/live/p/[project]/page.jsx. */
-  const history = await broadcastDispatches.forItem(item.id).catch(() => []);
+  const history = await publicWire.dispatchesFor(item.id).catch(() => []);
   const deliveries = Object.values(latestDeliveries(history)[item.id] ?? {});
 
   return (

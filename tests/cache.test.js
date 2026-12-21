@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 
-import { boardKey, boardPrefix, cached, clearCache, invalidate, personal } from "../lib/cache.js";
+import { boardKey, boardPrefix, cached, clearCache, forget, invalidate, personal } from "../lib/cache.js";
 
 /**
  * One answer, shared by everybody asking the same question.
@@ -148,6 +148,42 @@ describe("throwing an answer away when something changed it", () => {
 
     assert.equal(await cached(mine, async () => "new", { ttlMs: 10_000 }), "new");
     assert.equal(await cached(theirs, async () => "new", { ttlMs: 10_000 }), "old");
+  });
+});
+
+describe("dropping one answer that should not be kept", () => {
+  /* The public wire asks about whatever address it is handed, and an address
+     that matched nothing is dropped straight after — see `publicWire` in
+     lib/db.js. Those arrive at the rate somebody types made-up links, so the
+     drop must not cost the rest of the store anything. */
+  it("asks again next time", async () => {
+    await cached("wire|item|nope|", async () => null, { ttlMs: 10_000 });
+    forget("wire|item|nope|");
+    assert.equal(await cached("wire|item|nope|", async () => "found", { ttlMs: 10_000 }), "found");
+  });
+
+  it("does not cost a board answer that is still being fetched", async () => {
+    let finish;
+    const board = boardKey("counted", { electionId: "e1", race: "PRESIDENTIAL" });
+    const pending = cached(board, () => new Promise((resolve) => (finish = resolve)), { ttlMs: 10_000 });
+
+    await cached("wire|item|nope|", async () => null, { ttlMs: 10_000 });
+    forget("wire|item|nope|");
+
+    finish("figures");
+    assert.equal(await pending, "figures");
+    /* Stored, not discarded: the next reader is handed it without a query. */
+    assert.equal(await cached(board, async () => "asked again", { ttlMs: 10_000 }), "figures");
+  });
+
+  it("leaves alone an answer that is still being fetched under that key", async () => {
+    let finish;
+    const pending = cached("wire|item|slow|", () => new Promise((resolve) => (finish = resolve)), { ttlMs: 10_000 });
+    forget("wire|item|slow|");
+    const second = cached("wire|item|slow|", async () => "second query", { ttlMs: 10_000 });
+    finish("first");
+    assert.equal(await pending, "first");
+    assert.equal(await second, "first");
   });
 });
 

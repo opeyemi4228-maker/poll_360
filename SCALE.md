@@ -129,6 +129,31 @@ competing with the agents' own requests for the same file descriptors.
   used to wait for somebody to run a script, which meant it waited until somebody
   noticed — and nothing visible happens when a forward fails.
 
+### The public wire was the one page a crowd could open, and it had no sharing
+
+`/live/p/<project>`, `/live/<post>` and the card picture are the only pages
+anyone can open without signing in, and they are where every published post
+links. A post that travels sends its whole audience there at once. Each visit
+was its own round of database queries, and the card picture was drawn from
+scratch on every fetch: its own "keep this for five minutes" header was being
+overwritten by the `/live` no-store rule in `next.config.mjs` (measured: a header
+set in that file wins over the same header set by the route).
+
+- The three pages now read through `publicWire` in `lib/db.js`, the same shared
+  store the board uses. Measured locally: first visit **2,089 ms**, every visit in
+  the next few seconds **16–18 ms**, with no query. A burst of 3,000 visits, 300 at a
+  time, against one laptop process: **0 failed**, 183 a second, limited by the
+  processor drawing the page rather than by the database.
+- Any change to a post clears the store on that instance; other instances catch
+  up within fifteen seconds. An address that matches nothing is not remembered,
+  so made-up links cannot push the board's answers out.
+- The picture carries `Vercel-CDN-Cache-Control`, a header the config does not
+  touch, so the edge keeps it for two minutes. Only a real picture gets it, never
+  a 404. **Not yet seen working on Vercel itself:** check for `x-vercel-cache: HIT`
+  on a second fetch of a live picture after the next deploy.
+- `lib/cards.jsx` no longer makes the build pack the whole project into every
+  function that draws a card.
+
 ---
 
 ## 3. What to set before a big night
@@ -227,6 +252,13 @@ Two ways past it, in order of how much they change:
    an engineering one** — every board in this product is currently behind a
    sign-in on purpose. It has deliberately not been done unilaterally.
 
+   The public wire is part-way there already (see §2): its database reads are
+   shared, so a crowd costs processor time to draw pages and not database work.
+   The last step, letting the edge keep the wire's pages as well as its picture,
+   means those pages give up their per-visit script nonce (a cached page carries
+   the same nonce for everyone). That is a security trade, so it is left for
+   whoever runs the deployment to decide.
+
 **Storage.** Photographs live in the database rather than in object storage — a
 deliberate trade, recorded on the health screen, where the megabyte figure is
 what decides when it has to stop being one. Ten million rows of results, audit
@@ -238,7 +270,7 @@ thing to watch.
 ## 6. How to check any of this yourself
 
 ```
-npm test                          # 1,089 tests, no test dependency to install
+npm test                          # 1,446 tests, no test dependency to install
 npm run db:indexes -- --check     # every performance index, and whether it is there
 curl -s localhost:3000/api/health # what one instance thinks of itself
 POLL360_SQL_LOG=count npm run dev # a running count of queries per page
