@@ -37,3 +37,12 @@ describe("WhatsApp greeting", () => {
     assert.ok(greetingFor({ name: "A".repeat(100), units, areas: [{ type: "LGA", code: "28/06" }, { type: "LGA", code: "28/05" }] }).length < 1024);
   });
 });
+
+describe("WhatsApp greeting, several wards", () => {
+  it("lists every ward with Roman numerals in capitals", () => {
+    const areas = ["04/21/01", "04/21/02", "04/21/03", "04/21/04"].map((code) => ({ type: "WARD", code }));
+    const text = greetingFor({ name: "Michaella Chialu", areas });
+    assert.match(text, /Ward coordinator for Awkuzu I, Awkuzu II, Awkuzu III and Awkuzu IV wards in Oyi, Anambra State\./);
+    assert.doesNotMatch(text, / {2,}/);
+  });
+});
