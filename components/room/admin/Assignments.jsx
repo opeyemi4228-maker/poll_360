@@ -5,7 +5,7 @@ import ActionForm, { Area, Choice, Field, Submit } from "../ActionForm";
 import PersonPicker from "../PersonPicker";
 import Tabs from "../Tabs";
 import { Crumbs, age, clock, hrefWith } from "../Panels";
-import { REASONS } from "@/lib/assignments";
+import { KIND_LABEL, REASONS, coordinatorTitle } from "@/lib/assignments";
 import { assignments, listed, readPreview } from "@/lib/room/assign";
 import { place, pathName } from "@/lib/room/places";
 import { settings } from "@/lib/room/store";
@@ -31,12 +31,17 @@ function Why() {
   );
 }
 
-const ROLE = { PRIMARY: "Primary agent", BACKUP: "Backup agent", COORDINATOR: "Ward coordinator" };
+const ROLE = { PRIMARY: "Primary agent", BACKUP: "Backup agent", COORDINATOR: "Coordinator" };
+
+/* A coordinator is named for the level of the place they hold: ward, LGA or state. */
+const roleOf = (row) => (row.role === "COORDINATOR" ? coordinatorTitle(row.targetCode ?? row.code) : ROLE[row.role]);
+const kindOf = (kind) => KIND_LABEL[kind] ?? "agent";
+const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function Held({ row, now, promote = false }) {
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5 text-[0.8125rem]">
-      <Badge tone={row.role === "PRIMARY" ? "ink" : "neutral"}>{ROLE[row.role]}</Badge>
+      <Badge tone={row.role === "PRIMARY" ? "ink" : "neutral"}>{roleOf(row)}</Badge>
       <span className="min-w-0 flex-1">
         <Link href={hrefWith(BASE, { section: "assignments", tab: "person" }, { person: row.personId })} className="font-semibold text-dash-ink hover:underline">{row.shown ?? row.name}</Link>
         <span className="text-dash-muted"> · +{row.phone} · {asWords(row.status ?? "")} · {row.lastSeen ? `signed in ${age(row.lastSeen, now)} ago` : "not signed in yet"} · from {row.source === "MANUAL" ? "a manual change" : "the party list"}</span>
@@ -73,7 +78,7 @@ function History({ rows }) {
       <ul className="mt-2 space-y-1 text-[0.8125rem] text-dash-muted">
         {rows.map((row) => (
           <li key={row.id}>
-            {row.name} · {ROLE[row.role]} at {row.targetCode} · {clock(row.startedAt)} by {row.changedName ?? "the party list"}{row.reason ? ` (${REASONS[row.reason] ?? row.reason})` : ""}
+            {row.name} · {roleOf(row)} at {row.targetCode} · {clock(row.startedAt)} by {row.changedName ?? "the party list"}{row.reason ? ` (${REASONS[row.reason] ?? row.reason})` : ""}
             {row.endedAt ? ` · ended ${clock(row.endedAt)} by ${row.endedName ?? "Poll360"}${row.endReason ? ` (${REASONS[row.endReason] ?? row.endReason}${row.endNote ? `: ${row.endNote}` : ""})` : ""}` : " · current"}
           </li>
         ))}
@@ -103,8 +108,8 @@ async function ImportTab({ query }) {
   const errorsCsv = toCsv(preview.errors.slice(0, 5000), ["line", "role", "full_name", "phone", "state_code", "lga_code", "ward_code", "pu_code", "error"].map((key) => [key, (row) => row[key]]));
   const groups = [
     ["New people", preview.newPeople, (row) => `${row.fullName} · +${row.phone} · ${asWords(row.role)}`],
-    ["New assignments", preview.newAssignments, (row) => `${row.fullName} → ${row.place} (${ROLE[row.role]})`],
-    ["Changed assignments", preview.changed, (row) => `${row.fullName} → ${row.place} (${ROLE[row.role]}) · now: ${row.was}`],
+    ["New assignments", preview.newAssignments, (row) => `${row.fullName} → ${row.place} (${roleOf(row)})`],
+    ["Changed assignments", preview.changed, (row) => `${row.fullName} → ${row.place} (${roleOf(row)}) · now: ${row.was}`],
   ];
   return (
     <div className="space-y-5">
@@ -153,7 +158,7 @@ async function ImportTab({ query }) {
               <ul className="mt-1 divide-y divide-dash-line text-[0.8125rem]">
                 {preview.manualDiffer.map((row) => (
                   <li key={`${row.endId}-${row.code}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
-                    <span className="min-w-0 flex-1 text-dash-ink">{row.place}: the list says <b>{row.fullName}</b> ({ROLE[row.role]}). Now: {row.was}.</span>
+                    <span className="min-w-0 flex-1 text-dash-ink">{row.place}: the list says <b>{row.fullName}</b> ({roleOf(row)}). Now: {row.was}.</span>
                     <label className="inline-flex items-center gap-1.5"><input type="radio" name={`manual_${row.endId}`} value="keep" defaultChecked /> Keep the manual assignment</label>
                     <label className="inline-flex items-center gap-1.5"><input type="radio" name={`manual_${row.endId}`} value="list" /> Accept the list</label>
                   </li>
@@ -167,7 +172,7 @@ async function ImportTab({ query }) {
               <p className="text-[0.75rem] text-dash-muted">None of these is ended unless you tick it.</p>
               <ul className="mt-1 max-h-48 overflow-auto text-[0.8125rem]">
                 {preview.missing.map((row) => (
-                  <li key={row.endId}><label className="inline-flex items-center gap-2 py-0.5"><input type="checkbox" name="end" value={row.endId} /> End {row.fullName} at {row.place} ({ROLE[row.role]})</label></li>
+                  <li key={row.endId}><label className="inline-flex items-center gap-2 py-0.5"><input type="checkbox" name="end" value={row.endId} /> End {row.fullName} at {row.place} ({roleOf(row)})</label></li>
                 ))}
               </ul>
             </section>
@@ -199,7 +204,7 @@ async function PlaceTab({ query, at, unit, trail, now }) {
         ) : (
           <p className="text-[0.875rem] font-semibold text-light-yellow-ink">▲ No agent is assigned to this polling unit.</p>
         )}
-        {held.coordinators.length > 0 && <p className="text-[0.8125rem] text-dash-muted">Ward coordinator: {held.coordinators.map((row) => row.name).join(", ")}</p>}
+        {held.coordinators.length > 0 && <p className="text-[0.8125rem] text-dash-muted">Coordinators over this unit: {held.coordinators.map((row) => `${row.name} (${coordinatorTitle(row.targetCode).toLowerCase()})`).join(", ")}</p>}
         <ActionForm what="assign" hidden={{ code: unit }} className="grid gap-3 rounded-dash-sm bg-dash-bg p-3 sm:grid-cols-2">
           <PersonPicker label="Assign this person" />
           <Choice label="As" name="op" options={[["assign", held.primary ? "A backup (keep the primary)" : "The primary agent"], ...(held.primary ? [["replace", "The primary, replacing the current one"]] : [])]} />
@@ -215,15 +220,20 @@ async function PlaceTab({ query, at, unit, trail, now }) {
   const coordinators = level === "ward" ? (await assignments.list({ wardCode: at, active: true, take: 400 })) : [];
   const byUnit = new Map();
   for (const row of coordinators) if (row.targetType === "PU") (byUnit.get(row.targetCode) ?? byUnit.set(row.targetCode, []).get(row.targetCode)).push(row);
-  const wardHeld = coordinators.filter((row) => row.role === "COORDINATOR");
+  /* The coordinators holding this exact place, at any of the three levels a
+     coordinator can hold: a ward, a local government or a state. */
+  const areaLevel = ["ward", "lga", "state"].includes(level);
+  const wardHeld = areaLevel ? (await assignments.list({ puCode: at, active: true, take: 50 })).filter((row) => row.role === "COORDINATOR") : [];
+  const areaTitle = areaLevel ? coordinatorTitle(at) : "";
 
   return (
     <div className="space-y-4">
       <Crumbs trail={trail} base={BASE} query={q} />
-      {level === "ward" && (
+      {areaLevel && (
         <section className="rounded-dash-sm bg-dash-bg p-3">
-          <h3 className="text-[0.875rem] font-bold text-dash-ink">Ward coordinators</h3>
-          {wardHeld.length ? <ul className="divide-y divide-dash-line">{wardHeld.map((row) => <Held key={row.id} row={row} now={now} />)}</ul> : <p className="text-[0.8125rem] font-semibold text-light-yellow-ink">▲ This ward has no coordinator.</p>}
+          <h3 className="text-[0.875rem] font-bold text-dash-ink">{areaTitle}s</h3>
+          <p className="text-[0.75rem] text-dash-muted">May file for every polling unit in this {level === "lga" ? "local government" : level}.</p>
+          {wardHeld.length ? <ul className="divide-y divide-dash-line">{wardHeld.map((row) => <Held key={row.id} row={row} now={now} />)}</ul> : <p className="text-[0.8125rem] font-semibold text-light-yellow-ink">▲ No {areaTitle.toLowerCase()} is assigned here.</p>}
           <ActionForm what="assign" hidden={{ code: at, role: "COORDINATOR", op: "assign" }} className="mt-2 grid gap-3 sm:grid-cols-2">
             <PersonPicker label="Assign a coordinator" />
             <span />
@@ -307,7 +317,7 @@ async function PersonTab({ query, now }) {
             {found.map((row) => (
               <li key={row.id} className="py-2 text-[0.8125rem]">
                 <Link href={hrefWith(BASE, { section: "assignments", tab: "person" }, { person: row.id })} className="font-semibold text-dash-ink hover:underline">{row.shown ?? row.name}</Link>
-                <span className="text-dash-muted"> · +{row.phone} · {row.kind === "WARD_COORDINATOR" ? "ward coordinator" : "agent"} · {row.unitCode ?? "no unit in hand"}</span>
+                <span className="text-dash-muted"> · +{row.phone} · {kindOf(row.kind)} · {row.unitCode ?? "no unit in hand"}</span>
               </li>
             ))}
           </ul>
@@ -320,12 +330,12 @@ async function PersonTab({ query, now }) {
         <section className="space-y-3">
           <h3 className="font-display text-[1.125rem] font-bold text-dash-ink">{person.name}</h3>
           <p className="text-[0.8125rem] text-dash-muted">
-            +{person.phone} · {person.kind === "WARD_COORDINATOR" ? "Ward coordinator" : "Agent"} · {asWords(person.status)} · {person.partyRef ? `party reference ${person.partyRef}` : "no party reference"} · {person.lastSeen ? `signed in ${age(person.lastSeen, now)} ago` : "not signed in yet"}
+            +{person.phone} · {capital(kindOf(person.kind))} · {asWords(person.status)} · {person.partyRef ? `party reference ${person.partyRef}` : "no party reference"} · {person.lastSeen ? `signed in ${age(person.lastSeen, now)} ago` : "not signed in yet"}
           </p>
-          {current.length ? <ul className="divide-y divide-dash-line">{current.map((row) => <Held key={row.id} row={{ ...row, shown: pathName(row.targetCode) }} now={now} />)}</ul> : <p className="text-[0.875rem] font-semibold text-light-yellow-ink">▲ Holds no polling unit and no ward.</p>}
+          {current.length ? <ul className="divide-y divide-dash-line">{current.map((row) => <Held key={row.id} row={{ ...row, shown: pathName(row.targetCode) }} now={now} />)}</ul> : <p className="text-[0.875rem] font-semibold text-light-yellow-ink">▲ Holds no polling unit and no ward, LGA or state.</p>}
           <ActionForm what="assign" hidden={{ op: "assignMany", person: person.id }} className="grid gap-3 rounded-dash-sm bg-dash-bg p-3 sm:grid-cols-2">
-            <Area label="Add these INEC codes (polling units, or wards for a coordinator)" name="code" rows={2} placeholder="19/04/11/003, 19/04/11/004" required />
-            <Choice label="As" name="role" options={[["PRIMARY", "Primary agent"], ["BACKUP", "Backup agent"], ["COORDINATOR", "Ward coordinator"]]} />
+            <Area label="Add these INEC codes (polling units for an agent; a ward, LGA or state for a coordinator)" name="code" rows={2} placeholder="19/04/11/003, 19/04/11/004" required />
+            <Choice label="As" name="role" options={[["PRIMARY", "Primary agent"], ["BACKUP", "Backup agent"], ["COORDINATOR", "Coordinator (ward, LGA or state)"]]} />
             <Why />
             <Submit>Add</Submit>
           </ActionForm>

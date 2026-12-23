@@ -160,7 +160,12 @@ const SECTIONS = [
              every booth code anybody is read over the telephone goes to
              Polling Unit 360. The lines beneath these are ways *into* those
              four, not siblings of them. */
-          { href: "/room#command", label: "Command Center", icon: Gauge, capability: "gap:read" },
+          /* One Command per ballot. Presidential, senate and House results
+             are kept in separate tables, and each Command reads only its
+             own — see app/room/command-page.jsx. */
+          { href: "/room/presidential", label: "Presidential command", icon: Gauge, capability: "gap:read" },
+          { href: "/room/senate", label: "Senate command", icon: Gauge, capability: "gap:read" },
+          { href: "/room/representatives", label: "Representatives command", icon: Gauge, capability: "gap:read" },
           { href: "/room#map", label: "Situation Room", icon: Activity, capability: "gap:read" },
           { href: "/room#operations", label: "Results & Verification", icon: ListChecks, capability: "results:verify" },
           /* Lands on the booths screen, which is where the polling-unit card

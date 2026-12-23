@@ -9,7 +9,10 @@ import { listElections } from "@/lib/election-scope";
 import { elections } from "@/lib/elections";
 import { viewFromCookies } from "@/lib/last-view";
 import { IS_VIEW, LANDING } from "@/lib/room-views";
-import { lgasOf, resolveTerritory } from "@/lib/constituencies";
+import { federalIn, lgasOf, resolveTerritory, senatorialIn } from "@/lib/constituencies";
+import { buildSeatBoard } from "@/lib/seat-board";
+import CommandBar from "@/components/room/CommandBar";
+import SeatBoard from "@/components/room/SeatBoard";
 import { holdersOf, lastResultFor } from "@/lib/seats";
 import { RACES, raceLabel } from "@/lib/races";
 import { results, incidents, media, declared, sheetReads, units, unitUpdates, audit, broadcastItems, broadcastDispatches, contestants } from "@/lib/db";
@@ -74,7 +77,7 @@ import { formatNumber, formatShare } from "@/lib/utils";
  * given. Left out, it is the whole room. `deskBar` is drawn beside the
  * greeting: the way back to the desk's own screen.
  */
-export default async function RoomScreen({ view, heads = null, views = null, deskBar = null, inecUnder = "", landing = null }) {
+export default async function RoomScreen({ view, heads = null, views = null, deskBar = null, inecUnder = "", landing = null, command = null }) {
   /* ── WHO, WHAT, AND OVER WHAT GROUND, IN ONE CALL ───────────────────────
      The account, the project, which of the day's contests is on the wall, and
      the piece of Nigeria this room may read. The last of those is threaded
@@ -592,6 +595,35 @@ export default async function RoomScreen({ view, heads = null, views = null, des
     photos: photoMap,
   });
 
+  /* ── A SENATE OR HOUSE COMMAND COUNTS SEATS ─────────────────────────────
+     Read from that ballot's own table and added up district by district, or
+     constituency by constituency. Presidential has one contest and keeps the
+     board it always had. A failed read shows an empty board rather than
+     taking the room down. */
+  const seatWord = race === "SENATE" ? "district" : race === "REPRESENTATIVES" ? "constituency" : null;
+  const seatPanel =
+    seatWord && project
+      ? (
+          <SeatBoard
+            raceLabel={raceLabel(race)}
+            seatWord={seatWord}
+            board={buildSeatBoard({
+              byLga: await results.byLga(project.id, race, territory).catch(() => ({})),
+              seats: STATES.flatMap((state) => (race === "SENATE" ? senatorialIn(state.number) : federalIn(state.number))),
+              territoryLgas: territory && territory.level !== "NATION" ? territory.lgas ?? null : null,
+            })}
+          />
+        )
+      : null;
+
+  /* The three Commands as tabs, on the pages that are one of them. */
+  const lead = command ? (
+    <>
+      {deskBar}
+      <CommandBar race={race} filedByRace={filedByRace} pinned={pinned} />
+    </>
+  ) : deskBar;
+
   return (
     <>
       {/* Keeps anything being gathered from INEC's portal moving while the
@@ -602,7 +634,8 @@ export default async function RoomScreen({ view, heads = null, views = null, des
       <SituationRoom
         heads={heads}
         views={views}
-        deskBar={deskBar}
+        deskBar={lead}
+        seatPanel={seatPanel}
         /* Never the first tab in the table — that is a layout decision and this
            is a behavioural one. See LANDING in lib/room-views.js. */
         initialView={landing ?? remembered ?? LANDING}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { checkReason, checkRows, diffList, parseCsv, planCommit, toRecords } from "../lib/assignments.js";
+import { checkReason, checkRows, coordinatorTitle, diffList, parseCsv, placesAbove, planCommit, readRole, toRecords } from "../lib/assignments.js";
 
 /**
  * The party's list: reading it, checking it against INEC's list, and working
@@ -48,6 +48,54 @@ describe("reading the party list", () => {
   it("a ward coordinator is assigned to the ward and needs no polling unit", () => {
     const { clean } = read(["WARD_COORDINATOR,Musa,08030000009,01,01,01,,,"]);
     assert.deepEqual(clean[0].targets, [{ type: "WARD", code: "01/01/01", role: "COORDINATOR" }]);
+  });
+});
+
+describe("coordinators at every level", () => {
+  it("an LGA coordinator holds the local government and needs no ward or unit", () => {
+    const { clean, errors } = read(["LGA_COORDINATOR,Bello,08030000010,01,01,,,,"]);
+    assert.equal(errors.length, 0);
+    assert.deepEqual(clean[0].targets, [{ type: "LGA", code: "01/01", role: "COORDINATOR" }]);
+  });
+
+  it("a state coordinator holds the state and needs nothing below it", () => {
+    const { clean, errors } = read(["STATE_COORDINATOR,Chidi,08030000011,01,,,,,"]);
+    assert.equal(errors.length, 0);
+    assert.deepEqual(clean[0].targets, [{ type: "STATE", code: "01", role: "COORDINATOR" }]);
+  });
+
+  it("refuses a coordinator row missing a code its level needs", () => {
+    const { errors } = read([
+      "LGA_COORDINATOR,X,08030000012,01,,,,,",
+      "WARD_COORDINATOR,Y,08030000013,01,01,,,,",
+      "STATE_COORDINATOR,Z,08030000014,,,,,,",
+      "LGA_COORDINATOR,W,08030000015,01,07,,,,",
+    ]);
+    assert.equal(errors.length, 4);
+    assert.match(errors[0].error, /local government code is required/);
+    assert.match(errors[1].error, /ward code is required/);
+    assert.match(errors[2].error, /state code is required/);
+    assert.match(errors[3].error, /not in that state/);
+  });
+
+  it("reads the roles as spreadsheets spell them", () => {
+    assert.equal(readRole("Ward Coordinator"), "WARD_COORDINATOR");
+    assert.equal(readRole("lga-coordinator"), "LGA_COORDINATOR");
+    assert.equal(readRole("LG Coordinator"), "LGA_COORDINATOR");
+    assert.equal(readRole("state coordinator"), "STATE_COORDINATOR");
+    assert.equal(readRole("PU agent"), "AGENT");
+    assert.equal(readRole("clerk"), null);
+  });
+
+  it("knows every place above a unit, so a coordinator anywhere above it may file", () => {
+    assert.deepEqual(placesAbove("08/03/07/012"), ["08/03/07", "08/03", "08"]);
+    assert.deepEqual(placesAbove("08/03"), []);
+  });
+
+  it("names a coordinator for the level they hold", () => {
+    assert.equal(coordinatorTitle("08"), "State coordinator");
+    assert.equal(coordinatorTitle("08/03"), "LGA coordinator");
+    assert.equal(coordinatorTitle("08/03/07"), "Ward coordinator");
   });
 });
 

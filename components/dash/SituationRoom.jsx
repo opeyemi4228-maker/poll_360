@@ -725,6 +725,9 @@ export default function SituationRoom({
   heads = null,
   views = null,
   deskBar = null,
+  /* The seat-by-seat board, on a senate or House Command. Built on the
+     server from that ballot's own table and drawn above the figures. */
+  seatPanel = null,
   board,
   /* ── WHOSE ROOM THIS IS ─────────────────────────────────────────────────
      Built on the server (lib/principal.js) because it reads the environment,
@@ -2296,6 +2299,7 @@ export default function SituationRoom({
         )
       ) : (
       <>
+      {layer === "command" && seatPanel}
       {/* --------------------------------------------------------- metrics
           Each dashboard answers its own question. Voters, Turnout and Clusters
           describe the register and the geography, none of them reports who is

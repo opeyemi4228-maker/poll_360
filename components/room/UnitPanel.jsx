@@ -8,6 +8,7 @@ import SheetViewer from "./SheetViewer";
 import { LightBadge } from "./Light";
 import { IncidentList, ItemList, age, clock, hrefWith } from "./Panels";
 import { asWords, cn, formatNumber } from "@/lib/utils";
+import { coordinatorTitle } from "@/lib/assignments";
 
 /**
  * One polling unit, whole: who is assigned, what was filed, the BVAS figure
@@ -68,7 +69,7 @@ export default function UnitPanel({ view, caps = {}, base, query = {}, userId, r
               <ul className="divide-y divide-dash-line">
                 {held.primary && <Person held={held.primary} role="Primary agent" canCall={caps.act || caps.check} />}
                 {held.backups.map((each) => <Person key={each.id} held={each} role="Backup agent" canCall={caps.act || caps.check} />)}
-                {held.coordinators.map((each) => <Person key={each.id} held={each} role="Ward coordinator" canCall={caps.act || caps.check} />)}
+                {held.coordinators.map((each) => <Person key={each.id} held={each} role={coordinatorTitle(each.targetCode)} canCall={caps.act || caps.check} />)}
               </ul>
             ) : (
               <p className="mt-1 text-[0.8125rem] text-dash-muted">Nobody is assigned to this polling unit.</p>

@@ -338,6 +338,8 @@ model WaContact {
   phoneTail    String   @map("phone_tail")
   displayName  String?  @map("display_name")
   userId       String?  @map("user_id")
+  /// The agent this number belongs to, set by the WhatsApp gate on arrival.
+  coordinatorId String? @map("coordinator_id")
   unitCode     String?  @map("unit_code")
   stateCode    String?  @map("state_code")
   status       String   @default("UNVERIFIED")

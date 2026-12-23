@@ -1,11 +1,16 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import { after } from "next/server";
+
 import { handleInbound } from "@/lib/whatsapp-bot";
 /* Everything that arrives by phone is also delivered to the hub that seals,
-   classifies and routes it. Never awaited — see lib/databank.js. */
-import { KIND as DUMP_KIND, forwardToDataBank } from "@/lib/databank";
+   classifies and routes it. Off Meta's path, but not fire-and-forget: see the
+   note at the call site. */
+import { KIND as DUMP_KIND, sendToDataBank } from "@/lib/databank";
 
 import { whatsapp } from "@/lib/db";
+import { SENDER, WAITING_REPLY, whoIsSending } from "@/lib/whatsapp-gate";
+import { plainFallback, shapeMessage } from "@/lib/whatsapp-message";
 
 /**
  * The WhatsApp Cloud API webhook.
@@ -69,6 +74,11 @@ export async function POST(request) {
     return new Response("bad signature", { status: 401 });
   }
 
+  /* Messages dropped at the gate in this delivery. Only the count is
+     logged, never the numbers: a log full of strangers' phone numbers is a
+     list nobody should be keeping. */
+  let refused = 0;
+
   try {
     const payload = JSON.parse(raw);
 
@@ -83,6 +93,25 @@ export async function POST(request) {
           const phone = message.from;
           const kind = message.type;
 
+          /* ── THE NUMBER IS CHECKED BEFORE ANYTHING ELSE ──────────────────
+             The signature above proves Meta sent this, which is what makes
+             `from` trustworthy. The first thing done with it is asking whether
+             it belongs to a registered, approved person. A number that does
+             not is dropped here, whole: nothing stored, no photograph fetched
+             or read, nothing forwarded to Data Bank, and no reply, because a
+             reply tells a stranger the number is live. See lib/whatsapp-gate.js. */
+          const sender = await whoIsSending(phone);
+
+          if (sender.state === SENDER.UNKNOWN) {
+            refused += 1;
+            continue;
+          }
+
+          if (sender.state === SENDER.WAITING) {
+            await send(phone, WAITING_REPLY);
+            continue;
+          }
+
           /* Only the shapes this bot can act on are unpacked. An unknown type
              is still recorded, so the desk sees that something arrived and
              can ring the agent, rather than the message vanishing. */
@@ -92,7 +121,11 @@ export async function POST(request) {
               : kind === "button"
                 ? message.button?.text
                 : kind === "interactive"
-                  ? message.interactive?.button_reply?.title ??
+                  ? /* The id, not the title: the bot's buttons carry ids like
+                       RACE_SENATE, which cannot be mistyped or translated. */
+                    message.interactive?.button_reply?.id ??
+                    message.interactive?.list_reply?.id ??
+                    message.interactive?.button_reply?.title ??
                     message.interactive?.list_reply?.title
                   : (message[kind]?.caption ?? "");
 
@@ -124,6 +157,7 @@ export async function POST(request) {
                   : "text",
             mediaId,
             location,
+            sender: sender.person,
           });
 
           /* ── AND ON TO THE HUB ────────────────────────────────────────
@@ -139,9 +173,15 @@ export async function POST(request) {
              arrived this way must never be weighed as though it came from an
              attested device. Sending `channel` at the door is what stops that.
 
-             Never awaited — this webhook has to return 200 quickly or Meta
-             retries and eventually drops the channel. See lib/databank.js. */
-          forwardToDataBank({
+             Not awaited — this webhook has to return 200 quickly or Meta
+             retries and eventually drops the channel — but handed to
+             `after()` rather than left dangling. On a serverless host an
+             un-awaited promise is frozen the moment the 200 goes out, and the
+             hub was measured at up to eleven seconds to answer, so a bare
+             `void` lost WhatsApp traffic without even reaching the outbox.
+             `after()` keeps the instance alive until the send settles, up to
+             this route's maxDuration. */
+          const forward = {
             kind: DUMP_KIND.MESSAGE,
             externalId: `poll360:wa:${message.id}`,
             sender: phone,
@@ -160,11 +200,18 @@ export async function POST(request) {
               /* What this product made of it, so the hub can see whether the
                  two classifiers agree. */
               handledAs: outcome.kind ?? null,
+              /* Passed the gate: a registered, approved person. The kind and
+                 the id, so the hub can tie the message to its sender without
+                 Poll360 sending any more identity than it already did. */
+              registered: { kind: sender.person.kind, id: sender.person.id },
               receivedAt: new Date().toISOString(),
             },
-          });
+          };
+          /* Failures are caught and kept in the outbox inside sendToDataBank;
+             this catch only stops an unexpected throw becoming unhandled. */
+          after(() => sendToDataBank(forward).catch(() => {}));
 
-          if (outcome.reply) await send(phone, outcome.reply);
+          if (outcome.reply) await send(phone, outcome.reply, outcome);
         }
       }
     }
@@ -174,6 +221,10 @@ export async function POST(request) {
     console.error("whatsapp webhook", error);
   }
 
+  if (refused > 0) console.warn(`whatsapp gate: ignored ${refused} message(s) from unregistered numbers`);
+
+  /* 200 for ignored messages too. Anything else and Meta retries them, and
+     eventually disables the webhook for everybody. */
   return new Response("ok", { status: 200 });
 }
 
@@ -201,22 +252,26 @@ function safeEqual(a, b) {
  * demonstrable end to end without credentials: the desk shows the exact
  * conversation the agent would have had.
  */
-async function send(to, body) {
+async function send(to, body, { buttons = null, list = null } = {}) {
   const token = process.env.WHATSAPP_TOKEN;
   const phoneId = process.env.WHATSAPP_PHONE_ID;
   if (!token || !phoneId) return;
 
   try {
-    await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
+    const response = await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        to,
-        type: "text",
-        text: { preview_url: false, body },
-      }),
+      body: JSON.stringify({ messaging_product: "whatsapp", to, ...shapeMessage(body, { buttons, list }) }),
     });
+    /* A refused button message is resent as plain text, so a formatting
+       limit Meta enforces never costs the agent their answer. */
+    if (!response.ok && (buttons || list)) {
+      await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ messaging_product: "whatsapp", to, ...shapeMessage(plainFallback(body, { buttons, list })) }),
+      });
+    }
   } catch (error) {
     console.error("whatsapp send", error);
   }

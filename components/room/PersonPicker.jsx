@@ -2,6 +2,11 @@
 
 import { useState, useTransition } from "react";
 
+/* Kept here rather than imported: lib/assignments.js reads files and zips on
+   the server and must not be pulled into the browser. Same words as its
+   KIND_LABEL. */
+const KIND = { AGENT: "agent", WARD_COORDINATOR: "ward coordinator", LGA_COORDINATOR: "LGA coordinator", STATE_COORDINATOR: "state coordinator" };
+
 import { findPerson } from "@/app/room/actions";
 
 /**
@@ -43,7 +48,7 @@ export default function PersonPicker({ name = "person", label = "Person" }) {
             <li key={person.id}>
               <button type="button" onClick={() => setPicked(person)} className="block w-full px-3 py-2 text-left text-[0.8125rem] hover:bg-dash-bg">
                 <span className="font-semibold text-dash-ink">{person.name}</span>
-                <span className="text-dash-muted"> · {person.kind === "WARD_COORDINATOR" ? "ward coordinator" : "agent"} · +{person.phone} {person.unitCode ? `· ${person.unitCode}` : "· no unit yet"}</span>
+                <span className="text-dash-muted"> · {KIND[person.kind] ?? "agent"} · +{person.phone} {person.unitCode ? `· ${person.unitCode}` : "· no unit yet"}</span>
               </button>
             </li>
           ))}

@@ -24,7 +24,7 @@ export async function GET(request) {
 export async function POST(request) {
   return withActor("assignments:manage", async (ctx) => {
     const sent = await body(request);
-    const role = sent.role === "BACKUP" ? "BACKUP" : sent.role === "COORDINATOR" || sent.target_type === "WARD" ? "COORDINATOR" : "PRIMARY";
+    const role = sent.role === "BACKUP" ? "BACKUP" : sent.role === "COORDINATOR" || ["WARD", "LGA", "STATE"].includes(sent.target_type) ? "COORDINATOR" : "PRIMARY";
     return answer(await changeByOps(ctx, [{ op: "assign", personId: sent.person_id, code: sent.target_code, role }], { reason: sent.reason, note: sent.note }));
   });
 }
