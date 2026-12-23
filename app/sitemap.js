@@ -1,6 +1,6 @@
 import { site } from "@/lib/site";
 
-/** Two pages today. It grows with the route map in STRUCTURE.md §2. */
+/** Three pages today. It grows with the route map in STRUCTURE.md §2. */
 export default function sitemap() {
   return [
     {
@@ -14,6 +14,12 @@ export default function sitemap() {
       lastModified: new Date(),
       changeFrequency: "yearly",
       priority: 0.4,
+    },
+    {
+      url: `${site.url}/privacy`,
+      lastModified: new Date(),
+      changeFrequency: "yearly",
+      priority: 0.3,
     },
   ];
 }
