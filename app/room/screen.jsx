@@ -11,7 +11,7 @@ import { viewFromCookies } from "@/lib/last-view";
 import { IS_VIEW, LANDING } from "@/lib/room-views";
 import { federalIn, lgasOf, resolveTerritory, senatorialIn } from "@/lib/constituencies";
 import { buildSeatBoard } from "@/lib/seat-board";
-import CommandBar from "@/components/room/CommandBar";
+import CommandBar, { DisplaysLink } from "@/components/room/CommandBar";
 import SeatBoard from "@/components/room/SeatBoard";
 import { holdersOf, lastResultFor } from "@/lib/seats";
 import { RACES, raceLabel } from "@/lib/races";
@@ -622,7 +622,16 @@ export default async function RoomScreen({ view, heads = null, views = null, des
       {deskBar}
       <CommandBar race={race} filedByRace={filedByRace} pinned={pinned} />
     </>
-  ) : deskBar;
+  ) : (
+    <>
+      {deskBar}
+      {/* Off a Command the bar of Commands is not drawn, so the way to the
+          projectors is put here on its own. */}
+      <div className="mb-4 flex justify-end">
+        <DisplaysLink />
+      </div>
+    </>
+  );
 
   return (
     <>

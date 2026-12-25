@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 /* Kept here rather than imported: lib/assignments.js reads files and zips on
    the server and must not be pulled into the browser. Same words as its
    KIND_LABEL. */
-const KIND = { AGENT: "agent", WARD_COORDINATOR: "ward coordinator", LGA_COORDINATOR: "LGA coordinator", STATE_COORDINATOR: "state coordinator" };
+const KIND = { AGENT: "agent", WARD_COORDINATOR: "ward coordinator", LGA_COORDINATOR: "LGA coordinator", STATE_COORDINATOR: "state coordinator", NATIONAL_COORDINATOR: "national coordinator" };
 
 import { findPerson } from "@/app/room/actions";
 

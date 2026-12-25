@@ -1,6 +1,6 @@
 "use server";
 
-import { roomHeard } from "@/lib/room/hooks";
+import { roomHeard, roomNoted } from "@/lib/room/hooks";
 import { revalidatePath } from "next/cache";
 
 import { after } from "next/server";
@@ -90,6 +90,12 @@ export async function sendDayEvent(_previous, formData) {
     return { ok: false, error: "That is a lot in a short time. Wait a few minutes, then try again.", sentAt: Date.now() };
   }
 
+  /* An update with no unit lands nowhere on the board, so it is refused here,
+     as a report is, rather than saved against no place. */
+  if (!agent.unitCode) {
+    return { ok: false, error: "Your account is not tied to a polling unit. Call your coordinator.", sentAt: Date.now() };
+  }
+
   const step = updateStep(String(formData.get("eventType") ?? ""));
   if (!step) return { ok: false, error: "That update was not recognised. Reload the page and try again.", sentAt: Date.now() };
 
@@ -117,6 +123,7 @@ export async function sendDayEvent(_previous, formData) {
     console.error("agent update could not be saved:", error?.code ?? "", error?.message ?? error);
     return { ok: false, error: "That could not be saved just now. Wait a minute and try again.", sentAt: Date.now() };
   }
+  await roomNoted({ project, unitCode: agent.unitCode, kind: "update.filed", payload: { step: step.type, name: agent.name ?? null, source: "APP" } });
 
   let scored = {};
   if (agent360Configured() && AGENT360_STEPS.has(step.type)) {

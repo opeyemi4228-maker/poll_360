@@ -160,6 +160,10 @@ export async function POST(request) {
             sender: sender.person,
           });
 
+          /* A redelivery of a message already handled: it was answered and
+             forwarded the first time, so neither happens again. */
+          if (outcome.duplicate) continue;
+
           /* ── AND ON TO THE HUB ────────────────────────────────────────
              Everything that arrives by phone, whether or not this bot could
              act on it. Data Bank classifies it — a situation report, a figure,
@@ -211,7 +215,14 @@ export async function POST(request) {
              this catch only stops an unexpected throw becoming unhandled. */
           after(() => sendToDataBank(forward).catch(() => {}));
 
-          if (outcome.reply) await send(phone, outcome.reply, outcome);
+          if (outcome.reply) {
+            const sent = await send(phone, outcome.reply, outcome);
+            /* SENT or FAILED against the reply the bot recorded, so the desk
+               and the admin screen see what Meta actually did with it. With no
+               token configured `send` says nothing and the reply stays QUEUED,
+               which is the truth: it was never sent. */
+            if (sent) await whatsapp.markReply(outcome.replyId, sent).catch(() => {});
+          }
         }
       }
     }
@@ -255,24 +266,36 @@ function safeEqual(a, b) {
 async function send(to, body, { buttons = null, list = null } = {}) {
   const token = process.env.WHATSAPP_TOKEN;
   const phoneId = process.env.WHATSAPP_PHONE_ID;
-  if (!token || !phoneId) return;
+  if (!token || !phoneId) return null;
 
-  try {
-    const response = await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
+  const post = (message) =>
+    fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", to, ...shapeMessage(body, { buttons, list }) }),
+      body: JSON.stringify({ messaging_product: "whatsapp", to, ...message }),
     });
+
+  try {
+    let response = await post(shapeMessage(body, { buttons, list }));
     /* A refused button message is resent as plain text, so a formatting
        limit Meta enforces never costs the agent their answer. */
     if (!response.ok && (buttons || list)) {
-      await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ messaging_product: "whatsapp", to, ...shapeMessage(plainFallback(body, { buttons, list })) }),
-      });
+      await refusal("buttons", response);
+      response = await post(shapeMessage(plainFallback(body, { buttons, list })));
     }
+    if (response.ok) return "SENT";
+    await refusal("reply", response);
+    return "FAILED";
   } catch (error) {
     console.error("whatsapp send", error);
+    return "FAILED";
   }
+}
+
+/* Meta says why it refused (an expired token, a number outside the 24 hour
+   window, a malformed button) in the body. A refusal used to be dropped
+   without a word, so the only sign was an agent saying the bot went quiet. */
+async function refusal(what, response) {
+  const reason = await response.text().catch(() => "");
+  console.error(`whatsapp ${what} refused: ${response.status} ${reason.slice(0, 300)}`);
 }

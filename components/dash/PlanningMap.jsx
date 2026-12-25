@@ -24,6 +24,7 @@ import {
 } from "@/lib/coverage";
 import { boundsOf, extentOf } from "@/lib/bbox";
 import { apportion, wardCount } from "@/lib/drill";
+import { loadBook, placesOf, findLga } from "@/lib/register";
 import { FACTOR_ROWS } from "@/lib/forecast";
 import { allParties, parties, states2023 } from "@/lib/election2023";
 import { formatNumber, formatShare } from "@/lib/utils";
@@ -404,6 +405,8 @@ export default function PlanningMap({ shapes, territory = null, ground = null })
      open, so they are kept once loaded rather than re-estimated from an
      average after the reader has moved on. */
   const [lgaCache, setLgaCache] = useState(() => new Map());
+  /* INEC's register per state, as lib/register.js shapes it: real wards and units. */
+  const [registers, setRegisters] = useState(() => new Map());
 
   const byCode = useMemo(() => new Map(states2023.map((row) => [row.code, row])), []);
   const basis = BASES.find((item) => item.key === basisKey) ?? BASES[0];
@@ -420,20 +423,31 @@ export default function PlanningMap({ shapes, territory = null, ground = null })
   useEffect(() => {
     if (!openCode) return;
     let cancelled = false;
-    fetch(`/geo/lga/${openCode}.json`)
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data) => {
+    /* The boundaries and INEC's register together, so the local governments
+       are split by their real size and the wards and units below them are the
+       real ones (lib/register.js), on the same rule the room uses. */
+    Promise.all([
+      fetch(`/geo/lga/${openCode}.json`).then((response) => (response.ok ? response.json() : null)),
+      loadBook(openCode),
+    ])
+      .then(([data, book]) => {
         if (cancelled) return;
         setBoundaries({ code: openCode, data });
         const state = byCode.get(openCode);
         if (!data || !state) return;
+        const names = data.lgas.map((row) => row.name);
+        const places = placesOf(book, names);
         const rows = apportion({
-          names: data.lgas.map((row) => row.name),
+          names,
           votes: state.votes,
           booths: state.booths,
           registered: state.registered,
           parentKey: state.code,
+          sizes: places.length ? names.map((name) => findLga(places, { name })?.size ?? 0) : null,
         });
+        if (places.length) {
+          setRegisters((current) => (current.get(state.code) ? current : new Map(current).set(state.code, places)));
+        }
         setLgaCache((current) =>
           current.get(state.code) ? current : new Map(current).set(state.code, rows)
         );
@@ -539,40 +553,52 @@ export default function PlanningMap({ shapes, territory = null, ground = null })
    * keeping. The seed strings are the ones the drill has always used, so a
    * ward costed here is the same ward drawn on the map.
    */
-  const wardsOf = useCallback((code, row) => {
-    const key = `${code}:${row.name}`;
-    const held = SPLITS.get(key);
-    if (held) return held;
-    const rows = apportion({
-      names: Array.from({ length: wardCount(row.name) }, (_, index) =>
-        `Ward ${String(index + 1).padStart(2, "0")}`
-      ),
-      votes: row.votes,
-      booths: row.booths,
-      registered: row.registered,
-      parentKey: key,
-    });
-    SPLITS.set(key, rows);
-    return rows;
-  }, []);
+  /* ── REAL WARDS AND UNITS ────────────────────────────────────────────
+     From INEC's register, with the same names and the same size-weighted
+     split the room draws, so a ward planned here is the ward on the room's
+     map. Empty until the register for that state has landed. */
+  const wardsOf = useCallback(
+    (code, row) => {
+      const lga = findLga(registers.get(code), { name: row.name });
+      if (!lga) return [];
+      const key = `register:${code}:${row.name}`;
+      const held = SPLITS.get(key);
+      if (held) return held;
+      const rows = apportion({
+        names: lga.wards.map((ward) => ward.name),
+        votes: row.votes,
+        booths: row.booths,
+        registered: row.registered,
+        parentKey: `${code}:${row.name}`,
+        sizes: lga.wards.map((ward) => ward.size),
+      }).map((ward, index) => ({ ...ward, key: lga.wards[index].code }));
+      SPLITS.set(key, rows);
+      return rows;
+    },
+    [registers]
+  );
 
-  const unitsOf = useCallback((code, lgaName, row) => {
-    const key = `${code}:${lgaName}:${row.name}`;
-    const held = SPLITS.get(key);
-    if (held) return held;
-    /* A ward has exactly as many polling units as it has booths, and each of
-       them is one booth. See the note where these are drawn. */
-    const count = Math.max(1, row.booths);
-    const rows = apportion({
-      names: Array.from({ length: count }, (_, index) => `PU ${String(index + 1).padStart(3, "0")}`),
-      votes: row.votes,
-      booths: count,
-      registered: row.registered,
-      parentKey: key,
-    }).map((unit) => ({ ...unit, booths: 1, density: unit.registered }));
-    SPLITS.set(key, rows);
-    return rows;
-  }, []);
+  const unitsOf = useCallback(
+    (code, lgaName, row) => {
+      const lga = findLga(registers.get(code), { name: lgaName });
+      const ward = lga?.wards.find((item) => item.code === row.key || item.name === row.name);
+      if (!ward) return [];
+      const key = `register:${code}:${lgaName}:${row.name}`;
+      const held = SPLITS.get(key);
+      if (held) return held;
+      const rows = apportion({
+        names: ward.units.map((unit) => `${unit.number} · ${unit.name}`),
+        votes: row.votes,
+        booths: ward.units.length,
+        registered: row.registered,
+        parentKey: `${code}:${lgaName}:${row.name}`,
+        sizes: ward.units.map(() => 1),
+      }).map((unit, index) => ({ ...unit, key: ward.units[index].code, booths: 1, density: unit.registered }));
+      SPLITS.set(key, rows);
+      return rows;
+    },
+    [registers]
+  );
 
   /**
    * What one place is worth on the chosen basis, and what it costs in booths.
@@ -952,7 +978,7 @@ export default function PlanningMap({ shapes, territory = null, ground = null })
           booths: row.booths,
           turnout: row.turnout,
           perBooth: row.density,
-          wards: kind === "lga" ? wardCount(name) : null,
+          wards: kind === "lga" ? (findLga(registers.get(code), { name })?.wards.length ?? null) : null,
           votes: row.votes,
           winner: winnerOf(row.votes),
           estimate: true,
@@ -979,7 +1005,7 @@ export default function PlanningMap({ shapes, territory = null, ground = null })
         estimate: false,
       };
     },
-    [byCode, lgaCache, wardRows, unitRows]
+    [byCode, lgaCache, wardRows, unitRows, registers]
   );
 
   /** Where this place stands in the plan, in one word the readout can print. */

@@ -88,7 +88,7 @@ describe("coordinators at every level", () => {
   });
 
   it("knows every place above a unit, so a coordinator anywhere above it may file", () => {
-    assert.deepEqual(placesAbove("08/03/07/012"), ["08/03/07", "08/03", "08"]);
+    assert.deepEqual(placesAbove("08/03/07/012"), ["08/03/07", "08/03", "08", "NG"]);
     assert.deepEqual(placesAbove("08/03"), []);
   });
 

@@ -8,7 +8,8 @@ import { PARTY_FILL } from "./Charts";
 import PartyBreakdown from "./PartyBreakdown";
 import { boundsOf } from "@/lib/bbox";
 import UnitMap from "./UnitMap";
-import { apportion, unitCount, wardCount } from "@/lib/drill";
+import { apportion } from "@/lib/drill";
+import { loadBook, placesOf, findLga, findWard } from "@/lib/register";
 import { CLASS_OF, CLASSES, classOf } from "@/lib/executive";
 import { allParties, states2023 } from "@/lib/election2023";
 import { ZONES } from "@/lib/zones";
@@ -154,6 +155,24 @@ export default function PartyStrength({ shapes, territory = null, ground = null 
   const lgaShapes = boundaries?.code === code ? boundaries.data : null;
   const loading = Boolean(code) && boundaries?.code !== code;
 
+  /* INEC's register for the same state: real wards and polling units, with
+     their codes and sizes. See lib/register.js. */
+  const [book, setBook] = useState(null);
+  useEffect(() => {
+    if (!code) return undefined;
+    let live = true;
+    loadBook(code).then((data) => live && setBook({ code, data }));
+    return () => {
+      live = false;
+    };
+  }, [code]);
+  const places = useMemo(
+    () => placesOf(book?.code === code ? book.data : null, (lgaShapes?.lgas ?? []).map((row) => row.name)),
+    [book, code, lgaShapes]
+  );
+  const lgaPlace = useMemo(() => (lga ? findLga(places, lga) : null), [places, lga]);
+  const wardPlace = useMemo(() => (ward ? findWard(lgaPlace, ward) : null), [lgaPlace, ward]);
+
   /* ------------------------------------------------------------- the rows
      Each level is divided out of the one above it, so every share on screen
      is a share of a real declared total however far down it is read. */
@@ -171,45 +190,52 @@ export default function PartyStrength({ shapes, territory = null, ground = null 
        seven local governments, and the summary above the map then reads the
        state's 731,140 as the district's. Split over all 21, then keep the
        seven — see the same note in SituationRoom. */
+    const names = lgaShapes.lgas.map((row) => row.name);
     const all = apportion({
-      names: lgaShapes.lgas.map((row) => row.name),
+      names,
       votes: stateRow.votes,
       booths: stateRow.booths,
       registered: stateRow.registered,
       parentKey: stateRow.code,
+      /* Real polling unit counts, so booths are exact and shares follow size. */
+      sizes: places.length ? names.map((name) => findLga(places, { name })?.size ?? 0) : null,
     });
 
     return territory?.lgaNames?.length
       ? all.filter((row) => territory.lgaNames.includes(row.name))
       : all;
-  }, [stateRow, lgaShapes, territory]);
+  }, [stateRow, lgaShapes, territory, places]);
 
+  /* Real wards and real polling units from INEC's register, each keyed by its
+     code; the estimate above is divided across them by their real size. */
   const wardRows = useMemo(() => {
-    if (!lga) return [];
+    if (!lga || !lgaPlace) return [];
     const parent = lgaRows.find((row) => row.name === lga.name);
     if (!parent) return [];
     return apportion({
-      names: Array.from({ length: wardCount(lga.name) }, (_, i) => `Ward ${String(i + 1).padStart(2, "0")}`),
+      names: lgaPlace.wards.map((row) => row.name),
       votes: parent.votes,
       booths: parent.booths,
       registered: parent.registered,
       parentKey: `${state.code}:${lga.name}`,
-    });
-  }, [lga, lgaRows, state]);
+      sizes: lgaPlace.wards.map((row) => row.size),
+    }).map((row, index) => ({ ...row, key: lgaPlace.wards[index].code }));
+  }, [lga, lgaRows, state, lgaPlace]);
 
   const unitRows = useMemo(() => {
-    if (!ward) return [];
-    const parent = wardRows.find((row) => row.name === ward.name);
+    if (!ward || !wardPlace) return [];
+    const parent = wardRows.find((row) => row.key === wardPlace.code) ?? wardRows.find((row) => row.name === ward.name);
     if (!parent) return [];
-    const key = `${state.code}:${lga.name}:${ward.name}`;
+    const units = wardPlace.units;
     return apportion({
-      names: Array.from({ length: unitCount(key) }, (_, i) => `PU ${String(i + 1).padStart(3, "0")}`),
+      names: units.map((unit) => `${unit.number} · ${unit.name}`),
       votes: parent.votes,
-      booths: parent.booths,
+      booths: units.length,
       registered: parent.registered,
-      parentKey: key,
-    });
-  }, [ward, wardRows, state, lga]);
+      parentKey: `${state.code}:${lga.name}:${ward.name}`,
+      sizes: units.map(() => 1),
+    }).map((row, index) => ({ ...row, key: units[index].code }));
+  }, [ward, wardRows, wardPlace, state, lga]);
 
   const children = useMemo(() => {
     const source =
@@ -329,10 +355,15 @@ export default function PartyStrength({ shapes, territory = null, ground = null 
          leave the panel describing a ward while the map draws its units. */
       setPicked(null);
       if (level === "nation") setPath([{ code: row.key, name: row.name }]);
-      else if (level === "state") setPath([state, { name: row.name }]);
-      else if (level === "lga") setPath([state, lga, { name: row.name }]);
+      else if (level === "state") {
+        const hit = findLga(places, { name: row.name });
+        setPath([state, { name: row.name, code: hit?.code ?? null }]);
+      } else if (level === "lga") {
+        const hit = findWard(lgaPlace, { code: row.key, name: row.name });
+        setPath([state, lga, { name: hit?.name ?? row.name, code: hit?.code ?? row.key ?? null }]);
+      }
     },
-    [level, state, lga]
+    [level, state, lga, places, lgaPlace]
   );
 
   /* Tapping a place asks about it; tapping the same place again asks about the

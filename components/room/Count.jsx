@@ -1,6 +1,7 @@
 import { Empty } from "@/components/dash/DashCard";
 import { PARTY_FILL } from "@/lib/party-fill";
 import { formatNumber } from "@/lib/utils";
+import { Ticker } from "./DisplayMotion";
 
 /**
  * The running count, as bars with the figures written out. Our count only:
@@ -26,10 +27,11 @@ export default function Count({ count, light, wall = false }) {
           <li key={row.party} className={wall ? "text-[1.75rem]" : "text-[0.875rem]"}>
             <div className="flex items-baseline justify-between gap-3 tabular-nums">
               <span className={row.rest ? "font-semibold text-dash-muted" : "font-bold text-dash-ink"}>{row.party}</span>
-              <span className="text-dash-ink">{formatNumber(row.votes)} <span className="text-dash-muted">· {row.share.toFixed(1)}%</span></span>
+              {/* On a wall the figures roll to each new count; a desk reads them still. */}
+              <span className="text-dash-ink">{wall ? <Ticker value={row.votes} /> : formatNumber(row.votes)} <span className="text-dash-muted">· {wall ? <Ticker value={row.share} format="pct1" /> : `${row.share.toFixed(1)}%`}</span></span>
             </div>
             <div className="mt-1 h-2 overflow-hidden rounded-full bg-dash-bg">
-              <div className="h-full rounded-full" style={{ width: `${Math.min(100, (row.votes / top) * 100)}%`, background: row.rest ? "var(--color-light-grey)" : (PARTY_FILL[row.party] ?? PARTY_FILL.OTH) }} />
+              <div className={wall ? "motion-bar h-full rounded-full" : "h-full rounded-full"} style={{ width: `${Math.min(100, (row.votes / top) * 100)}%`, background: row.rest ? "var(--color-light-grey)" : (PARTY_FILL[row.party] ?? PARTY_FILL.OTH) }} />
             </div>
           </li>
         ))}

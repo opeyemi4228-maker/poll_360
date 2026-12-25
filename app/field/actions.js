@@ -1,6 +1,6 @@
 "use server";
 
-import { roomSaw } from "@/lib/room/hooks";
+import { roomNoted, roomSaw } from "@/lib/room/hooks";
 import { groundOf } from "@/lib/room/access";
 import { covers } from "@/lib/ground";
 import { holds, roomOnly } from "@/lib/roles";
@@ -17,6 +17,7 @@ import { currentElection } from "@/lib/election-scope";
 import { ballotFor, isRace, raceLabel } from "@/lib/races";
 import { can } from "@/lib/roles";
 import { isUnitCode, parseUnitCode } from "@/lib/units";
+import { isRealUnit, realOrNull } from "@/lib/whatsapp-places";
 import { validateReturn } from "@/lib/results";
 import { figuresForBallot, readSheet, trustworthy, visionAvailable } from "@/lib/sheet-vision";
 import { matchSheet, matchRecord, mismatchMessage } from "@/lib/sheet-match";
@@ -104,6 +105,11 @@ export async function fileResult(_previous, formData) {
     return agent.scope === null && mayUploadAny
       ? { errors: { unitCode: "Type the polling unit code, as it is printed on the sheet." } }
       : { error: "This account is not tied to a polling unit. Your coordinator must set one." };
+  }
+  /* Well-formed is not enough: a code INEC does not list would file a result
+     against a polling unit that does not exist, and no map would ever show it. */
+  if (!isRealUnit(unitCode)) {
+    return { errors: { unitCode: `INEC lists no polling unit ${unitCode}. Check the code printed on the sheet.` } };
   }
 
   const number = (name) => {
@@ -564,7 +570,7 @@ export async function readSheetPhoto(_previous, formData) {
   const id = await sheetReads.record({
     electionId: project.id,
     userId: user.id,
-    unitCode: user.scope ?? parsed.unitCode ?? null,
+    unitCode: user.scope ?? realOrNull(parsed.unitCode),
     parsed,
     rawText: read.text ?? null,
     confidence: read.confidence ?? null,
@@ -572,6 +578,7 @@ export async function readSheetPhoto(_previous, formData) {
     race: isRace(race) ? race : null,
     source: "APP",
   });
+  await roomNoted({ project, unitCode: user.scope ?? realOrNull(parsed.unitCode), kind: "sheet.read", payload: { source: "UPLOAD" } });
 
   await log("sheet.read", user.id, {
     reader: read.reader ?? null,

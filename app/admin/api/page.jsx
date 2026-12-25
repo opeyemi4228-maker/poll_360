@@ -66,15 +66,16 @@ export default async function ApiPage() {
           },
           {
             label: "Replies sent",
-            value: formatNumber(traffic.outbound - traffic.queued),
+            value: formatNumber(traffic.sent),
+            context: "Accepted by WhatsApp",
           },
           {
             label: "Replies stuck",
             value: formatNumber(traffic.queued),
             tone: traffic.queued ? "alert" : "good",
             context: traffic.queued
-              ? "Written, and never left the building."
-              : "Nothing is waiting to go out.",
+              ? "In the last day: written, and never left the building."
+              : "Nothing stuck in the last day.",
           },
         ]}
       />
@@ -94,7 +95,7 @@ export default async function ApiPage() {
         >
           <Split
             segments={[
-              { label: "delivered", value: traffic.outbound - traffic.queued, tone: "good" },
+              { label: "delivered", value: traffic.sent, tone: "good" },
               { label: "stuck in the queue", value: traffic.queued, tone: "alert" },
             ]}
             caption={

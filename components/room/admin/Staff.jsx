@@ -4,7 +4,8 @@ import { Badge, Card, Empty } from "@/components/dash/DashCard";
 import ActionForm, { Choice, Field, Submit } from "../ActionForm";
 import GroundForm from "../Ground";
 import { clock } from "../Panels";
-import { WALL_PANELS } from "@/lib/room/act";
+import { WALL_VIEWS } from "@/lib/room/act";
+import { viewFromPanels } from "@/lib/room/display-panels";
 import { DEFAULT_SETTINGS } from "@/lib/lights";
 import { PERSONAL_GRANTS, ROLES } from "@/lib/roles";
 import { ZONES } from "@/lib/zones";
@@ -171,12 +172,17 @@ export function LightsSection({ rules, changes }) {
 export function WallsSection({ walls, origin }) {
   return (
     <div className="grid gap-6 xl:grid-cols-2">
-      <Card title="Add a screen to the wall" subtitle="Each screen gets an address with a key of its own. Open that address on the display and leave it. It shows what you tick and accepts no input.">
+      <Card title="Add a screen to the wall" subtitle="For a screen with nobody signed in, such as a television in a corridor. Each gets an address with a key of its own: open it on the display and leave it. Projectors driven from a signed-in room computer are set up under Displays (/room/display) instead.">
         <ActionForm what="wallCreate" className="space-y-3" done={`Made. Open this on the display, and keep it: the key is shown once.  ${origin}/wall/{id}?key={key}`}>
           <Field label="Name of the screen" name="name" required placeholder="Main wall, left" maxLength={60} />
-          <fieldset className="flex flex-wrap gap-x-4 gap-y-1 text-[0.8125rem]">
+          <fieldset className="space-y-1.5 text-[0.8125rem]">
             <legend className="mb-1 font-semibold text-dash-ink">What it shows</legend>
-            {Object.entries(WALL_PANELS).map(([key, label]) => <label key={key} className="inline-flex items-center gap-1.5"><input type="checkbox" name="panels" value={key} defaultChecked={key === "lights" || key === "bvas" || key === "clock"} /> {label}</label>)}
+            {Object.entries(WALL_VIEWS).map(([key, view]) => (
+              <label key={key} className="flex items-start gap-2">
+                <input type="radio" name="view" value={key} defaultChecked={key === "command"} className="mt-0.5" />
+                <span><span className="font-semibold text-dash-ink">{view.name}</span> <span className="text-dash-muted">· {view.says}</span></span>
+              </label>
+            ))}
           </fieldset>
           <Submit>Make the screen</Submit>
         </ActionForm>
@@ -188,7 +194,7 @@ export function WallsSection({ walls, origin }) {
               <li key={wall.id} className="flex flex-wrap items-center gap-x-3 py-2.5 text-[0.8125rem]">
                 <span className="min-w-0 flex-1">
                   <span className="font-semibold text-dash-ink">{wall.name}</span>
-                  <span className="text-dash-muted"> · {(wall.layout.panels ?? []).map((panel) => WALL_PANELS[panel]).join(", ")} · {wall.seenAt ? `last seen ${clock(wall.seenAt)}` : "not opened yet"}</span>
+                  <span className="text-dash-muted"> · {WALL_VIEWS[wall.layout.view ?? viewFromPanels(wall.layout.panels ?? [])]?.name} · {wall.seenAt ? `last seen ${clock(wall.seenAt)}` : "not opened yet"}</span>
                 </span>
                 <ActionForm what="wallRemove" hidden={{ id: wall.id }} confirm={`Remove ${wall.name}? The display will stop showing anything.`}><Submit variant="dashOutline">Remove</Submit></ActionForm>
               </li>

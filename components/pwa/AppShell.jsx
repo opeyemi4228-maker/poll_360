@@ -30,7 +30,10 @@ const DISMISSED = "poll360:install-dismissed";
 const CLEANED = "poll360:sw-cleanup-reload";
 
 export default function AppShell() {
-  const onWall = (usePathname() ?? "").startsWith("/wall");
+  /* The room's own projectors (/room/display) are walls too: the install
+     banner was drawn across the bottom of the count on them. */
+  const path = usePathname() ?? "";
+  const onWall = path.startsWith("/wall") || path.startsWith("/room/display");
   const [waiting, setWaiting] = useState(null);
   const [prompt, setPrompt] = useState(null);
   const [offline, setOffline] = useState(false);

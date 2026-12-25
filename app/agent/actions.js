@@ -1,6 +1,6 @@
 "use server";
 
-import { agentMayFile, roomSaw } from "@/lib/room/hooks";
+import { agentMayFile, roomNoted, roomSaw } from "@/lib/room/hooks";
 import { createHash } from "node:crypto";
 
 import { headers } from "next/headers";
@@ -20,6 +20,7 @@ import { clientAddress, limiterKey } from "@/lib/client-ip";
 import { isNigerianMobile, normalisePhone } from "@/lib/phone";
 import { boothFromForm } from "@/lib/booth";
 import { parseUnitCode } from "@/lib/units";
+import { realOrNull } from "@/lib/whatsapp-places";
 import { sniffImage } from "@/lib/image-bytes";
 import { agentPath } from "@/lib/agent-address";
 import { applyAsAgent, confirmAgentCode } from "@/lib/databank-agents";
@@ -693,7 +694,7 @@ export async function readAgentSheetPhoto(_previous, formData) {
   const id = await sheetReads.record({
     electionId: project.id,
     userId: person.id,
-    unitCode: person.unitCode ?? parsed.unitCode ?? null,
+    unitCode: person.unitCode ?? realOrNull(parsed.unitCode),
     parsed,
     rawText: read.text ?? null,
     confidence: read.confidence ?? null,
@@ -701,6 +702,7 @@ export async function readAgentSheetPhoto(_previous, formData) {
     race: isRace(race) ? race : null,
     source: "APP",
   });
+  await roomNoted({ project, unitCode: person.unitCode ?? realOrNull(parsed.unitCode), kind: "sheet.read", payload: { source: "APP" } });
 
   /* ══════════════════════════════════════════════════════════════════════
      THE PICTURE AND THE READING, AS TWO ITEMS
@@ -723,7 +725,7 @@ export async function readAgentSheetPhoto(_previous, formData) {
      off a photograph and a figure typed by a person are not the same claim,
      and eighteen months later the difference is the whole argument. */
   const hash = createHash("sha256").update(bytes).digest("hex");
-  const unitCode = person.unitCode ?? parsed.unitCode ?? null;
+  const unitCode = person.unitCode ?? realOrNull(parsed.unitCode);
 
   forwardToDataBank({
     kind: KIND.RESULT_SHEET,

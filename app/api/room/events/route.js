@@ -2,7 +2,7 @@ import { NextResponse, after } from "next/server";
 
 import { roomActor } from "@/lib/room/access";
 import { events, field, staff, sweep, tech } from "@/lib/room/store";
-import { rolesOf } from "@/lib/roles";
+import { mayOpenAs, rolesOf } from "@/lib/roles";
 import { touches } from "@/lib/ground";
 import { cached } from "@/lib/cache";
 
@@ -27,7 +27,12 @@ const FOR_DESK = {
 export async function GET(request) {
   const ctx = await roomActor();
   if (!ctx) return NextResponse.json({ error: "Sign in again." }, { status: 401 });
-  if (!ctx.faces.length) return NextResponse.json({ error: "This account has no desk in the room." }, { status: 403 });
+  /* The situation room's own account has no desk of its own (its home is
+     /room, not one of the desks in INTERFACES), and refusing it here left its
+     top bar reading "No reach" for good. Anyone who may open the room hears it. */
+  if (!ctx.faces.length && !mayOpenAs(ctx.user, "/room")) {
+    return NextResponse.json({ error: "This account has no desk in the room." }, { status: 403 });
+  }
 
   const asked = new URL(request.url).searchParams.get("after");
   const mine = rolesOf(ctx.user);

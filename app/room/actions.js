@@ -61,7 +61,7 @@ const DO = {
   block: (ctx, f) => act.blockAddress(ctx, f.get("ip"), f.get("reason")),
   unblock: (ctx, f) => act.unblockAddress(ctx, f.get("ip")),
   pack: (ctx, f) => act.buildPack(ctx, { title: f.get("title"), note: f.get("note"), itemIds: list(f, "items") }),
-  wallCreate: (ctx, f) => act.createWall(ctx, { name: f.get("name"), panels: list(f, "panels") }),
+  wallCreate: (ctx, f) => act.createWall(ctx, { name: f.get("name"), view: f.get("view") }),
   wallRemove: (ctx, f) => act.removeWall(ctx, f.get("id")),
 
   /* Assignments. One reason covers the whole request. */

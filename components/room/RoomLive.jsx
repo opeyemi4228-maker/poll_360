@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Bell, BellOff, Phone, Wifi, WifiOff } from "lucide-react";
+import { AlertTriangle, Bell, Phone, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
 
 import ActionForm, { Submit, useOnline } from "./ActionForm";
 import { cn } from "@/lib/utils";
@@ -33,6 +33,9 @@ const REFRESH_ON = new Set([
   "item.opened", "item.resolved", "item.escalated", "item.assigned", "item.taken", "light.changed", "coverage.updated",
   "incident.reported", "incident.acknowledged", "incident.assigned", "assignment.changed", "note.added", "settings.changed",
   "scope.changed", "tech.incident", "legal.item", "broadcast.changed",
+  /* From the booths, by app or by WhatsApp: a step of the day, and a
+     photographed sheet read. They move the timeline, not a light. */
+  "update.filed", "sheet.read",
 ]);
 
 function tones(context, pattern) {
@@ -282,7 +285,9 @@ export default function RoomLive({ canAcknowledge = false, title = "Situation ro
           className={cn("inline-flex h-11 items-center gap-1.5 rounded-full border px-3.5", muted ? "border-light-red bg-light-red-soft text-light-red" : "border-dash-line")}
           title={muted ? "Sound is off on this device" : "Sound is on"}
         >
-          {muted ? <BellOff size={15} aria-hidden="true" /> : <Bell size={15} aria-hidden="true" />}
+          {/* A speaker, not a second bell: the bell beside it is the alarm list,
+              and two identical bells read as one thing drawn twice. */}
+          {muted ? <VolumeX size={15} aria-hidden="true" /> : <Volume2 size={15} aria-hidden="true" />}
           <span className={muted ? "" : "sr-only"}>{muted ? "Sound off" : "Sound on"}</span>
         </button>
       </div>

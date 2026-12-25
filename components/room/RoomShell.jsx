@@ -1,12 +1,15 @@
 import Link from "next/link";
-import { Activity, ChevronDown, Map as MapIcon, MapPin } from "lucide-react";
+import { Activity, ChevronDown, History, Map as MapIcon, MapPin } from "lucide-react";
 
 import BrandMark from "@/components/ui/BrandMark";
 import SignOutButton from "@/components/auth/SignOutButton";
 import LiveRefresh from "@/components/dash/LiveRefresh";
 import BarHeight from "./BarHeight";
 import RoomLive, { RoomAlarms } from "./RoomLive";
+import { DisplaysLink } from "./CommandBar";
 import { pickRace } from "@/app/room/actions";
+import { switchElection } from "@/app/actions/elections";
+import { listElections } from "@/lib/election-scope";
 import { greetingNow } from "@/lib/room/page";
 import { MONITOR, monitorPath } from "@/lib/room/monitor";
 import { RACES } from "@/lib/races";
@@ -29,8 +32,19 @@ import { cn, formatNumber } from "@/lib/utils";
  * `tabs` are `{ id, name, href, count }`. `summary` is the sentence under the
  * greeting.
  */
-export default function RoomShell({ ctx, title, tabs = null, sections = null, current = null, openCount = null, summary = null, children }) {
+export default async function RoomShell({ ctx, title, tabs = null, sections = null, current = null, openCount = null, summary = null, children }) {
   const { user, project, race, faces, face, groundLabel } = ctx;
+  /* ── A REPLAY MUST NEVER LOOK LIKE TONIGHT ────────────────────────────────
+     The 2023 project is a finished election played back for practice. Drawn
+     with the desks' ordinary furniture it read as an emergency happening now:
+     a "Live" chip, "25 need you", disputes "open 75 days", most of the map in
+     malpractice red off 0.3% of booths. Every one of those is part of the
+     replay, and none of it is anybody's job. So a replay says so, at the top
+     of every desk, and offers the way back to the live project. */
+  const replay = Boolean(project?.isDemo);
+  const liveProject = replay
+    ? (await listElections()).find((row) => row.status === "ACTIVE" && !row.isDemo) ?? null
+    : null;
   const role = ROLES[user.role];
   const items = tabs ?? sections ?? [];
   const firstName = String(user.name ?? "").trim().split(/\s+/)[0];
@@ -77,6 +91,8 @@ export default function RoomShell({ ctx, title, tabs = null, sections = null, cu
               <span className="max-sm:sr-only">Situation room</span>
             </Link>
           )}
+          {/* The projectors, from every desk: one display per screen. */}
+          {face && <DisplaysLink round />}
 
           {/* ── THE TABS GET A ROW OF THEIR OWN BELOW A WIDE SCREEN ─────────
               Squeezed between the desk's name and the clock they were cut off
@@ -141,7 +157,13 @@ export default function RoomShell({ ctx, title, tabs = null, sections = null, cu
                 the whole screen on its own rhythm, says when it last did, and
                 turns when the figures have gone stale. Events from the room
                 refresh it sooner than that. */}
-            {project && <LiveRefresh seconds={12} />}
+            {project && !replay && <LiveRefresh seconds={12} />}
+            {replay && (
+              <span className="flex h-10 items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-4 font-semibold text-amber-900">
+                <History size={14} aria-hidden="true" />
+                Replay
+              </span>
+            )}
             <span className="flex h-10 items-center gap-1.5 rounded-full border border-dash-line px-4 font-semibold text-dash-ink">
               <MapPin size={14} aria-hidden="true" />
               {groundLabel}
@@ -154,9 +176,47 @@ export default function RoomShell({ ctx, title, tabs = null, sections = null, cu
             No election project is open yet. The Super Admin opens one, and this screen fills as results arrive.
           </p>
         ) : (
-          children
+          <>
+            {replay && <ReplayNotice project={project} live={liveProject} />}
+            {children}
+          </>
         )}
       </main>
     </div>
+  );
+}
+
+/**
+ * The line every desk carries while a replay is open.
+ *
+ * Above the desk rather than instead of it: the replay is how a room
+ * practises, so the screens stay exactly as they will be on the night. What
+ * changes is that nobody can mistake them for the night itself.
+ */
+function ReplayNotice({ project, live }) {
+  return (
+    <section className="mb-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-dash border-l-4 border-l-amber-500 bg-amber-50 px-4 py-3">
+      <div className="min-w-0 max-w-3xl">
+        <p className="text-[0.9375rem] leading-snug font-bold text-amber-950">
+          You are looking at a replay of the {project.title}
+        </p>
+        <p className="mt-1 text-[0.8125rem] leading-relaxed text-amber-900">
+          This election is finished. It is played back here so the room can practise. The red lights,
+          disputes and escalations below are part of the replay: nothing on this screen needs action,
+          and no figure on it is a live count.
+        </p>
+      </div>
+      {live && (
+        <form action={switchElection}>
+          <input type="hidden" name="electionId" value={live.id} />
+          <button
+            type="submit"
+            className="h-10 shrink-0 rounded-full bg-dash-ink px-4 text-[0.875rem] font-bold text-white hover:bg-dash-ink/90"
+          >
+            Go to the {live.title}
+          </button>
+        </form>
+      )}
+    </section>
   );
 }

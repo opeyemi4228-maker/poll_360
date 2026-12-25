@@ -21,7 +21,9 @@ export default function BvasBlock({ bvas, total = null, unit = null, wall = fals
   return (
     <section className={cn("rounded-dash border border-dash-line bg-dash-card p-5", className)} aria-label="BVAS accredited">
       <p className="text-[0.8125rem] font-semibold text-dash-muted">Accredited on BVAS</p>
-      <p className={cn("mt-1 font-display leading-none font-extrabold tracking-[-0.03em] text-dash-ink tabular-nums", wall ? "text-[clamp(72px,7vw,128px)]" : "text-[2.5rem]")}>
+      <p className={cn("mt-1 font-display leading-none font-extrabold tracking-[-0.03em] text-dash-ink tabular-nums", /* On a display, from the panel's width (its container), so a
+             half-screen panel and a whole one both hold the figure. */
+          wall ? "text-[min(8rem,15cqw)]" : "text-[2.5rem]")}>
         {has ? formatNumber(bvas.accredited) : "No figure yet"}
       </p>
 

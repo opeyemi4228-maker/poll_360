@@ -5,6 +5,7 @@ import nation from "@/public/geo/map/nation.json";
 import { Badge, Card, Empty } from "@/components/dash/DashCard";
 import ActionForm, { Area, Choice, Submit } from "./ActionForm";
 import BvasBlock from "./BvasBlock";
+import { gapRows } from "@/lib/room/wall-feed";
 import { Coverage, LightBadge, LightCounts, LightIcon, TONE } from "./Light";
 import { ITEMS, LIGHTS, RESOLUTIONS } from "@/lib/lights";
 import { ZONES } from "@/lib/zones";
@@ -269,15 +270,20 @@ const MARK = { RED: "✖", YELLOW: "▲", GREEN: "✔", GREY: "○" };
 export function LightMap({ rows, base, query = {}, wall = false }) {
   const byCode = new Map(rows.map((row) => [row.code, row]));
   return (
-    <figure>
-      <svg viewBox={`0 0 ${nation.width} ${nation.height}`} className="h-auto w-full" role="img" aria-label="Map of Nigeria, each state filled with its light">
+    /* On a display the map fills whatever height its panel has, centred,
+       rather than its natural height, which on a wide screen ran off the
+       bottom of the projector. */
+    <figure className={wall ? "flex h-full min-h-0 flex-col" : undefined}>
+      <svg viewBox={`0 0 ${nation.width} ${nation.height}`} className={wall ? "min-h-0 w-full flex-1" : "h-auto w-full"} role="img" aria-label="Map of Nigeria, each state filled with its light">
         {nation.states.map((shape) => {
           const row = byCode.get(NUMBER_BY_CODE.get(shape.code));
           if (!row) return <path key={shape.code} d={shape.d} fill="var(--color-dash-bg)" stroke="var(--color-dash-line)" strokeWidth="1" opacity="0.5" />;
           const label = `${row.name}: ${LIGHTS[row.light].label}. ${row.reported ? `${row.coveragePct.toFixed(1)}% reported` : "No returns yet"}`;
           const body = (
             <>
-              <path d={shape.d} fill={FILL[row.light]} stroke="#fff" strokeWidth="1.5" strokeDasharray={row.light === "GREY" ? "4 3" : undefined} />
+              {/* On a projector the soft grey washes out to white, and a state
+                  with no returns looks like a state not in the election. */}
+              <path d={shape.d} fill={wall && row.light === "GREY" ? "oklch(88% 0.014 268)" : FILL[row.light]} stroke="#fff" strokeWidth="1.5" strokeDasharray={row.light === "GREY" ? "4 3" : undefined} />
               <text x={shape.at[0]} y={shape.at[1]} textAnchor="middle" fontSize={nation.labelSize} fontWeight="700" fill={row.light === "GREY" || row.light === "YELLOW" ? "#1b2140" : "#fff"} pointerEvents="none">
                 <tspan>{MARK[row.light]}</tspan>
                 <tspan x={shape.at[0]} dy={nation.labelSize + 1}>{shape.code}</tspan>
@@ -290,7 +296,7 @@ export function LightMap({ rows, base, query = {}, wall = false }) {
           );
         })}
       </svg>
-      <figcaption className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[0.75rem] font-semibold">
+      <figcaption className={cn("mt-2 flex shrink-0 flex-wrap gap-x-4 gap-y-1 font-semibold", wall ? "text-[1.125rem]" : "text-[0.75rem]")}>
         {["RED", "YELLOW", "GREEN", "GREY"].map((light) => (
           <span key={light} className={cn("inline-flex items-center gap-1", TONE[light].text)}>
             <LightIcon light={light} size={13} /> {LIGHTS[light].label}
@@ -511,12 +517,6 @@ export function IncidentList({ rows, caps = {}, base, query = {}, empty = "No re
 
 /* ------------------------------------------------------- the three records */
 
-const sumOf = (votes) => Object.values(votes ?? {}).reduce((total, value) => total + (Number(value) || 0), 0);
-const lead = (votes) => {
-  const ranked = Object.entries(votes ?? {}).sort((a, b) => b[1] - a[1]);
-  return ranked[0] && ranked[0][1] > 0 ? ranked[0][0] : null;
-};
-
 const WHY_NONE = {
   "no-bank": "Data Bank is not connected, so INEC's sheets cannot be read here yet.",
   "not-opened": "INEC's result portal has not been gathered yet.",
@@ -525,32 +525,9 @@ const WHY_NONE = {
   "not-gathered": "INEC's sheets for this election have not been gathered yet.",
 };
 
-/** Rows for the three-record table, from lib/irev/verify.js `inecAgainstOurs`. */
-export function gapRows(account, take = 20) {
-  if (!account || account.none || !Array.isArray(account.children)) return [];
-  return account.children
-    .map((place) => {
-      const ours = place.shared?.ours ?? {};
-      const inec = place.shared?.inec ?? {};
-      const gap = Object.keys({ ...ours, ...inec }).reduce((total, party) => total + Math.abs((ours[party] ?? 0) - (inec[party] ?? 0)), 0);
-      return {
-        key: place.key,
-        name: place.name,
-        compared: place.shared?.units ?? 0,
-        differ: place.shared?.differ ?? 0,
-        ours: sumOf(ours),
-        inec: sumOf(inec),
-        oursLead: lead(ours),
-        inecLead: lead(inec),
-        announced: place.announced ? sumOf(place.announced.votes) : null,
-        announcedLead: place.announced ? lead(place.announced.votes) : null,
-        gap,
-      };
-    })
-    .filter((row) => row.compared > 0 || row.announced != null)
-    .sort((a, b) => b.gap - a.gap)
-    .slice(0, take);
-}
+/* The rows themselves are worked out in lib/room/wall-feed.js, so a display on
+   the wall and this table read the same comparison. */
+export { gapRows };
 
 /**
  * Our agents, INEC's sheets and the announcement, side by side, compared

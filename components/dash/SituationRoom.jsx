@@ -81,7 +81,8 @@ import { LANDING } from "@/lib/room-views";
 /* What the whole record covers — 1999 to the last election held. */
 import { span } from "@/lib/record";
 import { normalise } from "@/lib/assistant";
-import { apportion, wardCount, liveRowsFrom, liveNodeFor } from "@/lib/drill";
+import { apportion, liveRowsFrom, liveNodeFor, liveNodeAt, withSilent } from "@/lib/drill";
+import { loadBook, placesOf, findLga, findWard } from "@/lib/register";
 import { COMMERCIAL_CENTRES, coordinate, unproject } from "@/lib/geo";
 import { ruling, seatsBy, crossedFloor, FCT } from "@/lib/governors";
 import { formatNumber, formatShare } from "@/lib/utils";
@@ -1067,6 +1068,7 @@ export default function SituationRoom({
   const [basemap, setBasemap] = useState(null); // null = the layer's own default
   const [picked, setPicked] = useState(null); // the jurisdiction whose full card is open
   const [boundaries, setBoundaries] = useState(null); // { code, data } for one state
+  const [book, setBook] = useState(null); // { code, data }: INEC's register for one state
   const [cursor, setCursor] = useState(board.opening);
   const [reduced, setReduced] = useState(false);
 
@@ -1204,9 +1206,30 @@ export default function SituationRoom({
     };
   }, [stateCode]);
 
+  /* INEC's register for the same state: every real ward and polling unit, by
+     code and name. See lib/register.js. Fetched beside the boundaries and
+     stamped the same way. */
+  useEffect(() => {
+    if (!stateCode) return;
+    let cancelled = false;
+    loadBook(stateCode).then((data) => !cancelled && setBook({ code: stateCode, data }));
+    return () => {
+      cancelled = true;
+    };
+  }, [stateCode]);
+
   /* Only ever the boundaries of the state being looked at now. A reply for the
      state just left stays invisible, and so does one that has not landed. */
   const lgaShapes = boundaries?.code === stateCode ? boundaries.data : null;
+  const stateBook = book?.code === stateCode ? book.data : null;
+
+  /* The state's places from the register, spelled as the map spells them. */
+  const places = useMemo(
+    () => placesOf(stateBook, (lgaShapes?.lgas ?? []).map((row) => row.name)),
+    [stateBook, lgaShapes]
+  );
+  const lgaPlace = useMemo(() => (lga ? findLga(places, lga) : null), [places, lga]);
+  const wardPlace = useMemo(() => (ward ? findWard(lgaPlace, ward) : null), [lgaPlace, ward]);
   const loading = Boolean(stateCode) && boundaries?.code !== stateCode;
 
   /* ------------------------------------------------------------- the rows
@@ -1331,7 +1354,17 @@ export default function SituationRoom({
   );
 
   const lgaRows = useMemo(() => {
-    if (drillFiled) return liveRowsFrom(liveStateNode);
+    if (drillFiled) {
+      /* Every local government in the state, the silent ones included, so any
+         of them can be opened. Narrowed to the account's ground like the map. */
+      const listed = withSilent(
+        liveRowsFrom(liveStateNode),
+        places.map((place) => ({ key: place.code, name: place.name, size: place.size }))
+      );
+      return territory?.lgaNames?.length
+        ? listed.filter((row) => territory.lgaNames.includes(row.name))
+        : listed;
+    }
     if (!stateData || !lgaShapes) return [];
 
     /* ── DIVIDED ACROSS THE STATE, THEN NARROWED. NOT THE OTHER WAY ROUND ──
@@ -1345,61 +1378,85 @@ export default function SituationRoom({
        and the narrowing happens to the answer. A panel ranking 21 beside a map
        drawing 7 is two answers to one question; a panel ranking 7 that add up
        to 21 places' votes is one answer and it is wrong. */
+    const names = lgaShapes.lgas.map((row) => row.name);
+    /* Each local government's real number of polling units, from INEC's
+       register, so its booths are exact and its share follows its size. */
+    const sizes = places.length ? names.map((name) => findLga(places, { name })?.size ?? 0) : null;
     const all = apportion({
-      names: lgaShapes.lgas.map((row) => row.name),
+      names,
       votes: stateData.votes,
       booths: stateData.booths,
       registered: stateData.registered,
       parentKey: stateData.code,
+      sizes,
     });
 
     return territory?.lgaNames?.length
       ? all.filter((row) => territory.lgaNames.includes(row.name))
       : all;
-  }, [drillFiled, liveStateNode, stateData, lgaShapes, territory]);
+  }, [drillFiled, liveStateNode, stateData, lgaShapes, territory, places]);
 
+  /* Found by code first: a local government's code is its identity, and its
+     name has more than one spelling. */
   const liveLgaNode = useMemo(
-    () => (liveStateNode && lga ? liveNodeFor(liveStateNode, lga.name) : null),
-    [liveStateNode, lga]
+    () =>
+      liveStateNode && lga
+        ? liveNodeAt(liveStateNode, { key: lga.code ?? lgaPlace?.code ?? null, name: lga.name })
+        : null,
+    [liveStateNode, lga, lgaPlace]
   );
 
+  /* ── WARDS AND POLLING UNITS ARE REAL ONES ──────────────────────────────
+     Both come from INEC's register: every ward of the local government and
+     every polling unit of the ward, with real names, codes and unit counts.
+     On a live count each carries what was filed from it or "No returns yet".
+     On the replay the local government's estimate is divided across them in
+     proportion to their real size. Nothing here is a made-up "Ward 07". */
   const wardRows = useMemo(() => {
-    if (drillFiled) return liveRowsFrom(liveLgaNode);
+    const register = (lgaPlace?.wards ?? []).map((row) => ({ key: row.code, name: row.name, size: row.size }));
+    if (drillFiled) return withSilent(liveRowsFrom(liveLgaNode), register);
     if (!lga) return [];
     const parent = lgaRows.find((row) => row.name === lga.name);
     if (!parent) return [];
+    if (!register.length) return [];
     return apportion({
-      names: Array.from({ length: wardCount(lga.name) }, (_, i) => `Ward ${String(i + 1).padStart(2, "0")}`),
+      names: register.map((row) => row.name),
       votes: parent.votes,
       booths: parent.booths,
       registered: parent.registered,
       parentKey: `${state.code}:${lga.name}`,
-    });
-  }, [drillFiled, liveLgaNode, lga, lgaRows, state]);
+      sizes: register.map((row) => row.size),
+    }).map((row, index) => ({ ...row, key: register[index].key }));
+  }, [drillFiled, liveLgaNode, lga, lgaRows, state, lgaPlace]);
 
   const unitRows = useMemo(() => {
+    /* Keyed by code: 2,137 polling units share a name with another in the
+       same ward ("Open Space", "Village Square"), so a name is not an identity
+       at this level. The number goes in front so two of them read apart. */
+    const register = (wardPlace?.units ?? []).map((row) => ({ key: row.code, name: `${row.number} · ${row.name}`, size: 1 }));
     if (drillFiled) {
-      return liveRowsFrom(liveLgaNode && ward ? liveNodeFor(liveLgaNode, ward.name) : null);
+      const filed = liveRowsFrom(
+        liveLgaNode && ward ? liveNodeAt(liveLgaNode, { key: ward.code ?? wardPlace?.code ?? null, name: ward.name }) : null
+      ).map((row) => {
+        const number = String(row.key ?? "").split("/")[3];
+        return number && !String(row.name).startsWith(number) ? { ...row, name: `${number} · ${row.name}` } : row;
+      });
+      return withSilent(filed, register);
     }
     if (!ward) return [];
-    const parent = wardRows.find((row) => row.name === ward.name);
-    if (!parent) return [];
-    const key = `${state.code}:${lga.name}:${ward.name}`;
+    const parent = wardRows.find((row) => row.key === (ward.code ?? wardPlace?.code)) ?? wardRows.find((row) => row.name === ward.name);
+    if (!parent || !register.length) return [];
 
-    /* One row per booth, because a polling unit is a booth. Drawing the unit
-       count from the ward's name instead — which is what the generic drill
-       does when nothing better is known — let the two disagree, and a ward of
-       29 booths split into 26 units left some units holding none of them. */
-    const count = Math.max(1, parent.booths);
-
+    /* One row per real polling unit, one booth each. */
     return apportion({
-      names: Array.from({ length: count }, (_, i) => `PU ${String(i + 1).padStart(3, "0")}`),
+      names: register.map((row) => row.name),
       votes: parent.votes,
-      booths: count,
+      booths: register.length,
       registered: parent.registered,
-      parentKey: key,
-    }).map((row) => ({ ...row, booths: 1, density: row.registered }));
-  }, [drillFiled, liveLgaNode, ward, wardRows, state, lga]);
+      parentKey: `${state.code}:${lga.name}:${ward.name}`,
+      sizes: register.map(() => 1),
+    }).map((row, index) => ({ ...row, key: register[index].key, booths: 1, density: row.registered }));
+  }, [drillFiled, liveLgaNode, ward, wardRows, wardPlace, state, lga]);
 
   const counts =
     level === "nation" ? nationRows : level === "state" ? lgaRows : level === "lga" ? wardRows : unitRows;
@@ -1441,16 +1498,20 @@ export default function SituationRoom({
        never heard of gets nothing rather than a zero: `reporting` stays
        undefined, and the map leaves it blank, which is the whole distinction
        between a booth we are waiting on and a booth we never staffed. */
-    const spoken = new Map(
-      under(booth, boothPath).map((place) => [place.name, place])
-    );
+    /* Indexed by code as well as by name: polling units share names, and a
+       code is the one thing a row and the roll-up always agree on. */
+    const spoken = new Map();
+    for (const place of under(booth, boothPath)) {
+      if (place.key != null) spoken.set(place.key, place);
+      if (place.name != null && !spoken.has(place.name)) spoken.set(place.name, place);
+    }
 
     /* `class`, `margin` and the reporting fields are added, nothing is
        replaced: every other layer reads the same row it always did and simply
        does not look at them. */
     return counts.map((row) => {
       const place = intel.get(row.key ?? row.code ?? row.name);
-      const spoke = spoken.get(row.name);
+      const spoke = (row.key != null ? spoken.get(row.key) : null) ?? spoken.get(row.name);
       const merged = place ? { ...row, class: place.class, margin: place.margin } : { ...row };
       return spoke
         ? {
@@ -1801,8 +1862,15 @@ export default function SituationRoom({
   const drill = (shape) => {
     setPicked(null);
     if (level === "nation") setPath([{ code: shape.code ?? shape.key, name: shape.name }]);
-    else if (level === "state") setPath([state, { name: shape.name }]);
-    else if (level === "lga") setPath([state, lga, { name: shape.name }]);
+    /* The code travels with the name, so the next level is found by identity
+       and a second spelling of a name cannot lose the trail. */
+    else if (level === "state") {
+      const hit = findLga(places, { code: shape.key, name: shape.name });
+      setPath([state, { name: hit?.name ?? shape.name, code: hit?.code ?? shape.key ?? null }]);
+    } else if (level === "lga") {
+      const hit = findWard(lgaPlace, { code: shape.key, name: shape.name });
+      setPath([state, lga, { name: hit?.name ?? shape.name, code: hit?.code ?? shape.key ?? null }]);
+    }
   };
 
   /* Whatever card is showing: the picked child, or the scope itself. */
@@ -2590,7 +2658,7 @@ export default function SituationRoom({
               <div className="grid h-full grid-cols-2 content-start gap-2 overflow-y-auto sm:grid-cols-3 lg:grid-cols-4">
                 {rows.map((row) => (
                   <button
-                    key={row.name}
+                    key={row.key ?? row.name}
                     type="button"
                     onMouseEnter={() => setHovered(row.name)}
                     onMouseLeave={() => setHovered(null)}

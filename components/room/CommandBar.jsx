@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MonitorUp } from "lucide-react";
 
 import { cn, formatNumber } from "@/lib/utils";
 
@@ -40,6 +41,29 @@ export default function CommandBar({ race, filedByRace = {}, pinned = false }) {
           </Link>
         );
       })}
+      <DisplaysLink className="ml-auto" />
     </nav>
+  );
+}
+
+/**
+ * The way to the projectors: the room's figures drawn to be read from across
+ * it, one display per screen. Shown on every room screen (the Commands, the
+ * main room and each desk's bar), because a feature only one page links to is
+ * a feature nobody finds.
+ */
+export function DisplaysLink({ className, round = false }) {
+  return (
+    <Link
+      href="/room/display"
+      className={cn(
+        "inline-flex shrink-0 items-center gap-2 border font-semibold text-dash-ink transition-colors",
+        round ? "h-11 rounded-full border-dash-ink px-3.5 text-[0.875rem] font-bold hover:bg-dash-ink hover:text-white sm:px-4" : "h-10 rounded-dash-sm border-dash-line bg-white px-4 text-[0.8125rem] hover:bg-dash-bg",
+        className
+      )}
+    >
+      <MonitorUp size={15} aria-hidden="true" />
+      <span className={round ? "max-sm:sr-only" : undefined}>Put on the screens</span>
+    </Link>
   );
 }
